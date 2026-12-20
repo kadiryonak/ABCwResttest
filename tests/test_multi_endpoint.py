@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from src.sut.api import calculate_endpoint, transform_endpoint
 from tests.asgi_client import request_through_asgi
+from src.targets import branch_target
 
 
 class MultiEndpointTests(unittest.TestCase):
@@ -57,9 +58,9 @@ class MultiEndpointTests(unittest.TestCase):
              "/orders/{order_id}", "/checkout", "/shipments"},
         )
         self.assertEqual(archive.branch_sources["transform:eq:2"], ("GET", "/transform"))
-        self.assertIn(("transform:eq:2", True), archive.covered_targets)
+        self.assertIn(branch_target("transform:eq:2", True), archive.covered_targets)
         self.assertEqual(archive.branch_sources["process:eq:1"], ("POST", "/process/{item_id}"))
-        self.assertIn(("process:eq:1", True), archive.covered_targets)
+        self.assertIn(branch_target("process:eq:1", True), archive.covered_targets)
         self.assertIn(
             ("/transform", 17),
             {(test[0]["path"], test[0]["params"]["x"]) for test in archive.compact_suite()
@@ -86,7 +87,7 @@ class MultiEndpointTests(unittest.TestCase):
         ))
         # The four-call shipment chain also closes the checkout branches, so the
         # compact suite keeps it instead of a separate three-call checkout test.
-        self.assertIn(("create_shipment:eq:2", True), archive.covered_targets)
+        self.assertIn(branch_target("create_shipment:eq:2", True), archive.covered_targets)
         shipment_tests = [test for test in archive.compact_suite()
                           if [action["path"] for action in test] ==
                           ["/catalog", "/orders", "/checkout", "/shipments"]]

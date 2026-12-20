@@ -10,6 +10,7 @@ from src.sut.api import calculate_endpoint
 from src.archive import TestArchive
 from src.sampler import fitness_function, random_sampling
 from src.search import ABC
+from src.targets import branch_target
 
 
 class FakeResponse:
@@ -63,7 +64,7 @@ class MultifunctionSearchTests(unittest.TestCase):
         self.assertNotIn(64, initial_values)
         self.assertEqual(best[0]["params"]["x"], 64)
         self.assertEqual(fitness, 1.0)
-        self.assertIn(("calculate_bonus:eq:2", True), archive.covered_targets)
+        self.assertIn(branch_target("calculate_bonus:eq:2", True), archive.covered_targets)
 
 
 if __name__ == "__main__":

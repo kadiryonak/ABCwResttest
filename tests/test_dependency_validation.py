@@ -15,6 +15,7 @@ from src.openapi_reader import parse_operations
 from src.sampler import RequestCounter, execute_candidate
 from src.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
+from src.targets import branch_target
 
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -49,7 +50,7 @@ class DependencyValidationTests(unittest.TestCase):
         self.assertEqual(evidence.reset_path, "/__reset")
         self.assertEqual(evidence.bound_value, 1)
         self.assertEqual((evidence.standalone_status, evidence.linked_status), (404, 200))
-        self.assertIn(("read_resource:in:1", True), evidence.gained_targets)
+        self.assertIn(branch_target("read_resource:in:1", True), evidence.gained_targets)
         self.assertTrue(evidence.observed_effect)
         self.assertEqual(sum(url.endswith("/__reset") for _, url in calls), 2)
 
@@ -69,7 +70,7 @@ class DependencyValidationTests(unittest.TestCase):
         self.assertEqual(evidence.reset_path, "/__reset")
         self.assertEqual(evidence.bound_value, 7)
         self.assertEqual((evidence.standalone_status, evidence.linked_status), (200, 200))
-        self.assertIn(("create_order:eq:1", True), evidence.gained_targets)
+        self.assertIn(branch_target("create_order:eq:1", True), evidence.gained_targets)
         self.assertTrue(evidence.observed_effect)
         self.assertEqual(same_branch.gained_targets, frozenset())
         self.assertFalse(same_branch.observed_effect)
@@ -129,7 +130,7 @@ class DependencyValidationTests(unittest.TestCase):
             self.assertFalse(cases[(False, True)].result["matched"])
             self.assertFalse(cases[(True, False)].result["matched"])
             self.assertTrue(cases[(True, True)].result["matched"])
-        self.assertIn(("checkout_order:eq:2", True),
+        self.assertIn(branch_target("checkout_order:eq:2", True),
                       evidence.exclusive_joint_targets)
 
     def test_controlled_group_requires_reset_and_matching_consumer(self):
@@ -178,7 +179,7 @@ class DependencyValidationTests(unittest.TestCase):
                         if report.consumer == ("POST", "/checkout"))
         self.assertEqual(checkout.producer_sources,
                          (("GET", "/catalog"), ("POST", "/orders")))
-        self.assertIn(("checkout_order:eq:2", True),
+        self.assertIn(branch_target("checkout_order:eq:2", True),
                       checkout.evidence.exclusive_joint_targets)
 
     def test_group_without_reset_is_skipped_without_requests(self):

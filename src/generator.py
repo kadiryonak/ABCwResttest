@@ -18,6 +18,7 @@ from .openapi_reader import load_operations
 from .sampler import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
 from .sequences import infer_dependencies, mutate_sequence, sample_sequence
+from .targets import BRANCH, sort_key
 
 
 STRATEGIES = {"abc": ABC, "random": RandomSearch}
@@ -107,15 +108,17 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                               dependency_reports)
     attempted = set()
     while not discovery_exhausted:
+        # Only branch targets have a distance to search on (for now).
         remaining = {
             target for target in archive.uncovered_targets - attempted
-            if target[0] in archive.observed_branch_ids
+            if target.kind == BRANCH and target.name in archive.observed_branch_ids
         }
         if not remaining:
             break
-        branch_id, outcome = sorted(remaining)[0]
-        attempted.add((branch_id, outcome))
-        log(f"\nSearching for {branch_id}={outcome}")
+        target = min(remaining, key=sort_key)
+        attempted.add(target)
+        branch_id, outcome = target.name, target.outcome
+        log(f"\nSearching for {target}")
 
         operation = operations_by_source[archive.branch_sources[branch_id]]
         source = (operation["method"], operation["path"])
@@ -145,7 +148,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         )
         best_candidate, best_fitness = search.run(
             max_iterations=max_iterations, target_fitness=1.0)
-        result.searches.append(((branch_id, outcome), best_fitness, search))
+        result.searches.append((target, best_fitness, search))
         log(f"Target result: {best_candidate} {best_fitness}")
         if search.budget_exhausted:
             log("Stopping search at the HTTP request budget.")

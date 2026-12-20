@@ -10,6 +10,7 @@ import os
 
 from .generator import STRATEGIES, run_generation
 from .sut_config import load_config
+from .targets import TARGET_KINDS, sort_key
 
 
 # SUT-specific settings (URL, OpenAPI source, reset) come from RESTTEST_CONFIG
@@ -40,10 +41,13 @@ print("HTTP requests (including OpenAPI, resets and probes):", http_counter.sent
 print("HTTP request budget:", http_counter.limit)
 print("Dependency probe HTTP requests:",
       sum(report.http_requests for report in dependency_reports))
-print("Covered branches:", f"{len(archive.covered_targets)}/{len(archive.targets)}")
-print("Uncovered branches:", sorted(
-    f"{branch_id}={outcome}"
-    for branch_id, outcome in archive.uncovered_targets
-))
+for kind in TARGET_KINDS:
+    known = archive.targets_of_kind(kind)
+    if known:
+        print(f"Covered {kind} targets:",
+              f"{len(known & archive.covered_targets)}/{len(known)}")
+print("Uncovered targets:", [
+    str(target) for target in sorted(archive.uncovered_targets, key=sort_key)
+])
 print("Test suite:")
 print(json.dumps(archive.compact_suite(), indent=4))

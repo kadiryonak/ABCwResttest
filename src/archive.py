@@ -1,24 +1,23 @@
-"""Keep evaluated tests and the branches they cover."""
+"""Keep evaluated tests and the targets they cover."""
 
 import json
 from copy import deepcopy
+
+from .targets import branch_targets, covered_branch_targets
 
 
 class TestArchive:
     def __init__(self):
         self.evaluations = 0
-        self._branch_ids = set()
+        self._targets = set()
         self.observed_branch_ids = set()
         self.branch_sources = {}
         self._tests = {}
 
     @property
     def targets(self):
-        return {
-            (branch_id, outcome)
-            for branch_id in self._branch_ids
-            for outcome in (False, True)
-        }
+        """Every target known so far, of every kind."""
+        return set(self._targets)
 
     @property
     def covered_targets(self):
@@ -32,32 +31,41 @@ class TestArchive:
     def uncovered_targets(self):
         return self.targets - self.covered_targets
 
+    def targets_of_kind(self, kind):
+        return {target for target in self._targets if target.kind == kind}
+
     def record(self, candidate, branch_distances, branch_catalog=None,
-               branch_sources=None):
-        """Record every evaluation, merging repeated candidates."""
+               branch_sources=None, known_targets=(), covered_targets=()):
+        """Record every evaluation, merging repeated candidates.
+
+        Branch targets are derived from ``branch_distances`` and
+        ``branch_catalog``. Targets of other kinds are passed directly:
+        ``known_targets`` extends the set of targets to cover and
+        ``covered_targets`` lists the ones this candidate covered.
+        """
         self.evaluations += 1
-        self._branch_ids.update(branch_distances)
+        self._targets.update(branch_targets(branch_distances))
         if branch_catalog is not None:
-            self._branch_ids.update(branch_catalog)
+            self._targets.update(branch_targets(branch_catalog))
             for branch_id in branch_catalog:
                 source = (branch_sources or {}).get(
                     branch_id, (candidate[0]["method"], candidate[0]["path"])
                 )
                 self.branch_sources.setdefault(branch_id, source)
         self.observed_branch_ids.update(branch_distances)
+        self._targets.update(known_targets)
+        self._targets.update(covered_targets)
 
         key = json.dumps(candidate, sort_keys=True)
         if key not in self._tests:
             self._tests[key] = {"candidate": deepcopy(candidate), "covered": set()}
 
         covered = self._tests[key]["covered"]
-        for branch_id, distances in branch_distances.items():
-            for outcome in (False, True):
-                if distances["true" if outcome else "false"] == 0:
-                    covered.add((branch_id, outcome))
+        covered.update(covered_branch_targets(branch_distances))
+        covered.update(covered_targets)
 
     def compact_suite(self):
-        """Greedily select tests covering all branches reached so far."""
+        """Greedily select tests covering all targets reached so far."""
         remaining = self.covered_targets
         available = list(self._tests.values())
         selected = []
@@ -71,7 +79,7 @@ class TestArchive:
             remaining -= newly_covered
             available.remove(best)
 
-        # Remove tests whose branches are covered by the other selected tests.
+        # Remove tests whose targets are covered by the other selected tests.
         for record in selected.copy():
             other_coverage = {
                 target

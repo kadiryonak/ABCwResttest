@@ -32,13 +32,14 @@ sys.path.insert(0, str(ROOT))
 
 from src.generator import run_generation  # noqa: E402
 from src.sut_config import load_config, running_sut  # noqa: E402
+from src.targets import branch_target  # noqa: E402
 
 
 SUTS = {
     "fastapi-demo": {"config": ROOT / "resttest.demo.json",
-                     "hard_target": ("create_shipment:eq:2", True)},
+                     "hard_target": branch_target("create_shipment:eq:2", True)},
     "wsgi-inventory": {"config": ROOT / "examples" / "wsgi_inventory" / "resttest.json",
-                       "hard_target": ("reserve_item:eq:3", True)},
+                       "hard_target": branch_target("reserve_item:eq:3", True)},
 }
 
 

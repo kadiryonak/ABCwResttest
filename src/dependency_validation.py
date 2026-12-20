@@ -9,6 +9,7 @@ import requests
 
 from .candidates import random_sampling
 from .sampler import RequestCounter, execute_candidate
+from .targets import Target, covered_branch_targets
 from .sequences import (Dependency, _get_input, _input_fields, _set_input, bind_sequence,
                         reset_path_for, response_reference, validate_sequence)
 
@@ -19,9 +20,9 @@ class DependencyEvidence:
     bound_value: object
     standalone_status: int | None
     linked_status: int | None
-    standalone_covered: frozenset[tuple[str, bool]]
-    linked_covered: frozenset[tuple[str, bool]]
-    gained_targets: frozenset[tuple[str, bool]]
+    standalone_covered: frozenset[Target]
+    linked_covered: frozenset[Target]
+    gained_targets: frozenset[Target]
     reset_path: str | None
     error: str | None = None
 
@@ -37,7 +38,7 @@ class BindingCase:
     trial: int
     bindings: tuple[bool, ...]
     status: int | None
-    covered: frozenset[tuple[str, bool]]
+    covered: frozenset[Target]
     result: object
     error: str | None = None
     http_requests: int = 0
@@ -266,12 +267,7 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
 
 def _covered(result):
     """Only measure the consumer action, not the producer's own branches."""
-    return frozenset(
-        (branch_id, outcome)
-        for branch_id, distances in result["branch_distances"].items()
-        for outcome, key in ((True, "true"), (False, "false"))
-        if distances[key] == 0
-    )
+    return frozenset(covered_branch_targets(result["branch_distances"]))
 
 
 def compare_dependency(link, operations_by_source, base_url,
