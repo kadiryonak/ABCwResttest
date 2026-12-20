@@ -1,0 +1,8 @@
+{
+  "base_url": "http://127.0.0.1:{port}",
+  "openapi": "openapi.json",
+  "reset_path": "/__reset",
+  "reset_scope": [],
+  "start_command": [".venv/bin/python", "driver.py", "{port}"],
+  "ready_path": "/__health"
+}
