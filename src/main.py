@@ -15,8 +15,8 @@ from .sequences import infer_dependencies, mutate_sequence, reset_path_for, samp
 random.seed(42)
 
 BASE_URL = os.environ.get("RESTTEST_BASE_URL", "http://127.0.0.1:8000")
-MAX_ACTIONS = int(os.environ.get("RESTTEST_MAX_ACTIONS", "3"))
-HTTP_REQUEST_BUDGET = int(os.environ.get("RESTTEST_HTTP_BUDGET", "2000"))
+MAX_ACTIONS = int(os.environ.get("RESTTEST_MAX_ACTIONS", "4"))
+HTTP_REQUEST_BUDGET = int(os.environ.get("RESTTEST_HTTP_BUDGET", "3000"))
 if MAX_ACTIONS < 1:
     raise ValueError("RESTTEST_MAX_ACTIONS must be positive")
 archive = TestArchive()

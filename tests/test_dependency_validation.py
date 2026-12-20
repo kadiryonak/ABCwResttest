@@ -156,7 +156,7 @@ class DependencyValidationTests(unittest.TestCase):
             dependency_probe_main()
         self.assertIn("checkout_order:eq:2", output.getvalue())
         self.assertIn("bindings=(True, True)", output.getvalue())
-        self.assertIn("Total HTTP requests including OpenAPI: 73", output.getvalue())
+        self.assertIn("Total HTTP requests including OpenAPI: 93", output.getvalue())
 
     def test_every_inferred_group_is_probed_and_requests_are_counted(self):
         counter = RequestCounter()
@@ -171,8 +171,9 @@ class DependencyValidationTests(unittest.TestCase):
             ("GET", "/resources/{resource_id}"): 12,
             ("POST", "/checkout"): 32,
             ("POST", "/orders"): 12,
+            ("POST", "/shipments"): 20,
         })
-        self.assertEqual(counter.sent, 72)
+        self.assertEqual(counter.sent, 92)
         checkout = next(report for report in reports
                         if report.consumer == ("POST", "/checkout"))
         self.assertEqual(checkout.producer_sources,

@@ -61,10 +61,18 @@ def main():
             "product_id": product_id, "order_id": order_id,
         }, timeout=5), 200,
     )
-    assert checkout["result"] == {"matched": True}
+    assert checkout["result"] == {"matched": True, "receipt_id": 1}
     assert checkout["branch_distances"]["checkout_order:eq:2"]["true"] == 0
 
-    print("HTTP smoke passed: OpenAPI, resource POST→GET, catalog→order→checkout")
+    shipment = check_response(
+        requests.post(BASE_URL + "/shipments", json={
+            "receipt_id": checkout["result"]["receipt_id"], "weight": 42,
+        }, timeout=5), 200,
+    )
+    assert shipment["result"] == {"shipped": True, "order_id": order_id}
+    assert shipment["branch_distances"]["create_shipment:eq:2"]["true"] == 0
+
+    print("HTTP smoke passed: OpenAPI, resource POST→GET, catalog→order→checkout→shipment")
 
 
 if __name__ == "__main__":

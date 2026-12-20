@@ -14,8 +14,8 @@ from .transform import transform
 from .process import ProcessPayload, process
 from .resources import ResourceInput, create_resource, read_resource, reset_resources
 from .orders import (
-    CheckoutInput, OrderInput, catalog_product, checkout_order, create_order,
-    read_order, reset_orders,
+    CheckoutInput, OrderInput, ShipmentInput, catalog_product, checkout_order,
+    create_order, create_shipment, read_order, reset_orders,
 )
 
 app = FastAPI()
@@ -51,6 +51,18 @@ class CreatedOrder(BaseModel):
 
 class OrderCreationResponse(BaseModel):
     result: CreatedOrder
+    branch_catalog: list[str]
+    branch_prerequisites: dict[str, list[tuple[str, bool]]]
+    branch_distances: dict[str, dict[str, float]]
+
+
+class CheckoutResult(BaseModel):
+    matched: bool
+    receipt_id: int
+
+
+class CheckoutResponse(BaseModel):
+    result: CheckoutResult
     branch_catalog: list[str]
     branch_prerequisites: dict[str, list[tuple[str, bool]]]
     branch_distances: dict[str, dict[str, float]]
@@ -116,10 +128,16 @@ def read_order_endpoint(order_id: int):
     return response
 
 
-@app.post("/checkout")
+@app.post("/checkout", response_model=CheckoutResponse)
 def checkout_endpoint(payload: CheckoutInput):
     reset_branch_distances()
     return _response(checkout_order(payload.product_id, payload.order_id))
+
+
+@app.post("/shipments")
+def shipment_endpoint(payload: ShipmentInput):
+    reset_branch_distances()
+    return _response(create_shipment(payload.receipt_id, payload.weight))
 
 
 @app.get("/resources/{resource_id}")

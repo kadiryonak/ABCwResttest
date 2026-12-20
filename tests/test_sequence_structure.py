@@ -1,4 +1,4 @@
-"""Three-action sequences with two response bindings and structural edits."""
+"""Multi-action sequences with two response bindings and structural edits."""
 
 import random
 import unittest
@@ -40,7 +40,7 @@ class SequenceStructureTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["result"] for item in payload["action_results"]], [
             {"product_id": 7}, {"order_id": 1, "accepted": True},
-            {"matched": True},
+            {"matched": True, "receipt_id": 1},
         ])
         self.assertEqual(payload["branch_distances"]["checkout_order:eq:2"]["true"], 0)
 
@@ -162,6 +162,37 @@ class SequenceStructureTests(unittest.TestCase):
                 sample_sequence(operations[-1], by_source, links, max_actions=0)
         finally:
             random.setstate(state)
+
+    def test_value_mutation_targets_free_fields_in_bound_chain(self):
+        """Bound or input-less calls must not absorb most value mutations."""
+        chain = [
+            {"method": "GET", "path": "/catalog", "params": {}},
+            {"method": "POST", "path": "/orders", "params": {},
+             "json": {"product_id": response_reference(0, ("result", "product_id"))}},
+            {"method": "POST", "path": "/checkout", "params": {}, "json": {
+                "product_id": response_reference(0, ("result", "product_id")),
+                "order_id": response_reference(1, ("result", "order_id"))}},
+            {"method": "POST", "path": "/shipments", "params": {}, "json": {
+                "receipt_id": response_reference(2, ("result", "receipt_id")),
+                "weight": 27}},
+        ]
+        state = random.getstate()
+        try:
+            random.seed(0)
+            weight_changes = unchanged = 0
+            for _ in range(500):
+                peer = [dict(chain[-1], json={"receipt_id": 5, "weight": 90})]
+                mutated = mutate_sequence(chain, peer, self.by_source,
+                                          dependencies=self.links, max_actions=4)
+                validate_sequence(mutated)
+                if mutated == chain:
+                    unchanged += 1
+                elif len(mutated) == 4 and mutated[-1]["json"]["weight"] != 27:
+                    weight_changes += 1
+        finally:
+            random.setstate(state)
+        self.assertGreater(weight_changes, 250)
+        self.assertLess(unchanged, 100)
 
 
 if __name__ == "__main__":

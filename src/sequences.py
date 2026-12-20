@@ -9,7 +9,7 @@ from .candidates import mutate_candidate, random_sampling
 
 # Reset belongs to the test environment, not to dependency inference.
 RESET_PATHS = {"/resources": "/__reset", "/orders": "/__reset",
-               "/checkout": "/__reset"}
+               "/checkout": "/__reset", "/shipments": "/__reset"}
 INPUT_LOCATIONS = {"path": "path_params", "query": "params",
                    "header": "headers", "cookie": "cookies"}
 
@@ -292,6 +292,36 @@ def swap_prefix_actions(candidate, position):
     return result
 
 
+VALUE_MUTATION_ATTEMPTS = 10
+
+
+def _has_inputs(operation):
+    return bool(operation.get("parameters")) or "request_body" in operation
+
+
+def _mutate_action_value(candidate, index, peer, operations_by_source, dependencies,
+                         lower_bound, upper_bound):
+    """Mutate one action's values, keeping its response-bound inputs bound."""
+    action = candidate[index]
+    source = (action["method"], action["path"])
+    operation = operations_by_source[source]
+    matching_peer = next(
+        (other for other in peer if (other["method"], other["path"]) == source),
+        action,
+    )
+    mutated = mutate_candidate(
+        [action], [matching_peer], operation, lower_bound, upper_bound
+    )[0]
+    for link in dependencies.get(source, []):
+        try:
+            original = _get_input(action, link)
+        except (KeyError, TypeError):
+            continue
+        if isinstance(original, dict) and set(original) == {"$response"}:
+            _set_input(mutated, link, deepcopy(original))
+    return mutated
+
+
 def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
                     upper_bound=100, dependencies=None, max_actions=3):
     """Mutate values or sequence structure while keeping references valid."""
@@ -337,26 +367,19 @@ def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
             validate_sequence(result)
             return result
 
-    index = random.randrange(len(result))
-    action = result[index]
-    source = (action["method"], action["path"])
-    operation = operations_by_source[source]
-    matching_peer = next(
-        (other for other in peer if (other["method"], other["path"]) == source),
-        action,
-    )
-    result[index] = mutate_candidate(
-        [action], [matching_peer], operation, lower_bound, upper_bound
-    )[0]
-    for links in dependencies.values():
-        for link in links:
-            if link.consumer != source:
-                continue
-            try:
-                original = _get_input(action, link)
-            except (KeyError, TypeError):
-                continue
-            if isinstance(original, dict) and set(original) == {"$response"}:
-                _set_input(result[index], link, deepcopy(original))
+    # Value mutation: only actions with inputs can change. A mutation that only
+    # touched a response-bound field is restored by rebinding and would leave the
+    # candidate unchanged, wasting HTTP requests, so retry a few times.
+    mutable = [index for index, action in enumerate(result)
+               if _has_inputs(operations_by_source[(action["method"], action["path"])])]
+    if not mutable:
+        return result
+    for _ in range(VALUE_MUTATION_ATTEMPTS):
+        index = random.choice(mutable)
+        mutated = _mutate_action_value(result, index, peer, operations_by_source,
+                                       dependencies, lower_bound, upper_bound)
+        if mutated != result[index]:
+            break
+    result[index] = mutated
     validate_sequence(result)
     return result

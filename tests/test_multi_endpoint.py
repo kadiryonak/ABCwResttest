@@ -40,7 +40,7 @@ class MultiEndpointTests(unittest.TestCase):
             random.setstate(random_state)
 
         archive = run["archive"]
-        self.assertEqual(len(run["dependency_reports"]), 4)
+        self.assertEqual(len(run["dependency_reports"]), 5)
         self.assertTrue(all(item.evidence is not None
                             for item in run["dependency_reports"]))
         self.assertTrue(any(item.evidence.exclusive_joint_targets
@@ -48,13 +48,13 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertGreater(run["http_counter"].sent,
                            run["archive"].evaluations)
         self.assertGreater(archive.evaluations, 0)
-        self.assertEqual(len(archive.targets), 94)
+        self.assertEqual(len(archive.targets), 98)
         self.assertEqual(archive.uncovered_targets, set())
         self.assertEqual(
             {operation["path"] for operation in run["operations"]},
             {"/calculate", "/transform", "/process/{item_id}",
              "/resources", "/resources/{resource_id}", "/catalog", "/orders",
-             "/orders/{order_id}", "/checkout"},
+             "/orders/{order_id}", "/checkout", "/shipments"},
         )
         self.assertEqual(archive.branch_sources["transform:eq:2"], ("GET", "/transform"))
         self.assertIn(("transform:eq:2", True), archive.covered_targets)
@@ -84,11 +84,21 @@ class MultiEndpointTests(unittest.TestCase):
             ["/catalog", "/orders", "/orders/{order_id}"]
             for test in archive.compact_suite()
         ))
+        # The four-call shipment chain also closes the checkout branches, so the
+        # compact suite keeps it instead of a separate three-call checkout test.
+        self.assertIn(("create_shipment:eq:2", True), archive.covered_targets)
+        shipment_tests = [test for test in archive.compact_suite()
+                          if [action["path"] for action in test] ==
+                          ["/catalog", "/orders", "/checkout", "/shipments"]]
         self.assertTrue(any(
-            len(test) == 3 and test[-1]["path"] == "/checkout"
-            and test[-1]["json"]["product_id"]["$response"]["action"] == 0
-            and test[-1]["json"]["order_id"]["$response"]["action"] == 1
-            for test in archive.compact_suite()
+            test[2]["json"]["product_id"] == {"$response": {
+                "action": 0, "path": ["result", "product_id"]}}
+            and test[2]["json"]["order_id"] == {"$response": {
+                "action": 1, "path": ["result", "order_id"]}}
+            and test[3]["json"]["receipt_id"] == {"$response": {
+                "action": 2, "path": ["result", "receipt_id"]}}
+            and test[3]["json"]["weight"] == 42
+            for test in shipment_tests
         ))
 
     def test_main_stops_at_configured_http_budget(self):
@@ -109,7 +119,7 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertEqual(run["http_counter"].limit, 100)
         self.assertTrue(run["abc"].budget_exhausted)
         self.assertEqual(run["MAX_ACTIONS"], 4)
-        self.assertEqual(len(run["dependency_reports"]), 4)
+        self.assertEqual(len(run["dependency_reports"]), 5)
 
 
 if __name__ == "__main__":

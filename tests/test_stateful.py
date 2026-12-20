@@ -109,7 +109,11 @@ class StatefulTests(unittest.TestCase):
         ])
         self.assertEqual({link.input_path for link in inferred[("POST", "/checkout")]},
                          {("product_id",), ("order_id",)})
-        self.assertEqual(len(inferred), 4)
+        self.assertEqual(inferred[("POST", "/shipments")], [
+            Dependency(("POST", "/checkout"), ("result", "receipt_id"),
+                       ("POST", "/shipments"), "json", ("receipt_id",))
+        ])
+        self.assertEqual(len(inferred), 5)
 
     def test_inference_requires_matching_collection_and_typed_response(self):
         document = {
