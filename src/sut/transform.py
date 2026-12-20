@@ -1,6 +1,6 @@
 """A second operation with its own nested branch targets."""
 
-from .instrumentation import instrument_branches
+from ..instrumentation import instrument_branches
 
 
 @instrument_branches

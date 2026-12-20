@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from src.api import calculate_endpoint, transform_endpoint
+from src.sut.api import calculate_endpoint, transform_endpoint
 from tests.asgi_client import request_through_asgi
 
 

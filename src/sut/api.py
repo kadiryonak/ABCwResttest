@@ -3,13 +3,13 @@ from typing import Literal
 from fastapi import Cookie, FastAPI, Header, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from .instrumentation import (
+from ..instrumentation import (
     get_branch_catalog,
     get_branch_distances,
     get_branch_prerequisites,
     reset_branch_distances,
 )
-from .sut import calculate
+from .calculate import calculate
 from .transform import transform
 from .process import ProcessPayload, process
 from .resources import ResourceInput, create_resource, read_resource, reset_resources

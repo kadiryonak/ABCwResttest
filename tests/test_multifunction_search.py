@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from src.api import calculate_endpoint
+from src.sut.api import calculate_endpoint
 from src.archive import TestArchive
 from src.sampler import fitness_function, random_sampling
 from src.search import ABC

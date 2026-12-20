@@ -1,6 +1,6 @@
 import unittest
 
-from src.api import calculate_endpoint
+from src.sut.api import calculate_endpoint
 from src.archive import TestArchive
 
 

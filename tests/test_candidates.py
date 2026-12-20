@@ -4,10 +4,10 @@ import random
 import unittest
 from unittest.mock import patch
 
-from src.api import app
+from src.sut.api import app
 from src.candidates import mutate_candidate, random_sampling, sample_value
 from src.openapi_reader import parse_operations
-from src.process import ProcessPayload
+from src.sut.process import ProcessPayload
 from src.sampler import execute_candidate
 
 

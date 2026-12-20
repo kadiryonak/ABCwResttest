@@ -4,7 +4,7 @@ import random
 import unittest
 from unittest.mock import patch
 
-from src.api import app
+from src.sut.api import app
 from src.openapi_reader import parse_operations
 from src.sampler import execute_candidate
 from src.sequences import (

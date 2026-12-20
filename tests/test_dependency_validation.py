@@ -8,7 +8,7 @@ from unittest.mock import patch
 import requests
 
 from scripts.dependency_probe import main as dependency_probe_main
-from src.api import app
+from src.sut.api import app
 from src.dependency_validation import (compare_binding_group, compare_dependency,
                                        probe_inferred_dependencies)
 from src.openapi_reader import parse_operations

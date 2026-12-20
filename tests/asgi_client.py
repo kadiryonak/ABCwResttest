@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import requests
 
-from src.api import app
+from src.sut.api import app
 
 
 async def _direct_call(callable_, *args, **kwargs):
