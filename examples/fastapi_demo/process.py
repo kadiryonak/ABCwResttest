@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ..instrumentation import instrument_branches
+from src.instrumentation import instrument_branches
 
 
 class Configuration(BaseModel):

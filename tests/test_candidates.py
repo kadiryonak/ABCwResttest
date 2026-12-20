@@ -4,10 +4,10 @@ import random
 import unittest
 from unittest.mock import patch
 
-from src.sut.api import app
+from examples.fastapi_demo.api import app
 from src.candidates import mutate_candidate, random_sampling, sample_value
 from src.openapi_reader import parse_operations
-from src.sut.process import ProcessPayload
+from examples.fastapi_demo.process import ProcessPayload
 from src.sampler import execute_candidate
 
 

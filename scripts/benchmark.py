@@ -36,7 +36,7 @@ from src.targets import branch_target  # noqa: E402
 
 
 SUTS = {
-    "fastapi-demo": {"config": ROOT / "resttest.demo.json",
+    "fastapi-demo": {"config": ROOT / "examples" / "fastapi_demo" / "resttest.json",
                      "hard_target": branch_target("create_shipment:eq:2", True)},
     "wsgi-inventory": {"config": ROOT / "examples" / "wsgi_inventory" / "resttest.json",
                        "hard_target": branch_target("reserve_item:eq:3", True)},

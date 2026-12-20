@@ -1,6 +1,6 @@
 import unittest
 
-from src.sut.api import calculate_endpoint
+from examples.fastapi_demo.api import calculate_endpoint
 from src.archive import TestArchive
 from src.targets import branch_target
 

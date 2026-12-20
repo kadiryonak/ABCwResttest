@@ -1,4 +1,4 @@
-from ..instrumentation import instrument_branches
+from src.instrumentation import instrument_branches
 from .rules import calculate_bonus
 
 

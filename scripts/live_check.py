@@ -54,7 +54,7 @@ def main():
 
     with log_path.open("w") as log:
         server = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "src.sut.api:app", "--host", "127.0.0.1",
+            [sys.executable, "-m", "uvicorn", "examples.fastapi_demo.api:app", "--host", "127.0.0.1",
              "--port", str(port), "--log-level", "warning"],
             cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
         )

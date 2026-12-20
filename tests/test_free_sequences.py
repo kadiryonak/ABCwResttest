@@ -12,7 +12,7 @@ from src.sequences import (
     insert_action, mutate_sequence, remove_action, replace_action, response_reference,
     sample_candidate, sample_free_sequence, swap_prefix_actions, validate_sequence,
 )
-from src.sut.api import app
+from examples.fastapi_demo.api import app
 from tests.asgi_client import request_through_asgi
 
 

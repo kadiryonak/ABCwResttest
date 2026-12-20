@@ -1,6 +1,6 @@
 """Calculation rules called by the REST endpoint's main operation."""
 
-from ..instrumentation import instrument_branches
+from src.instrumentation import instrument_branches
 
 
 @instrument_branches

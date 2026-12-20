@@ -4,7 +4,7 @@ import random
 import unittest
 from unittest.mock import patch
 
-from src.sut.api import app
+from examples.fastapi_demo.api import app
 from src.openapi_reader import parse_operations
 from src.sampler import execute_candidate
 from src.sequences import (

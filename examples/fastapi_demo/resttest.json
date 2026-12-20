@@ -3,7 +3,8 @@
   "openapi": "/openapi.json",
   "reset_path": "/__reset",
   "reset_scope": ["/resources", "/orders", "/checkout", "/shipments"],
-  "start_command": ["{python}", "-m", "uvicorn", "src.sut.api:app",
+  "start_command": ["{python}", "-m", "uvicorn", "--app-dir", "../..",
+                    "examples.fastapi_demo.api:app",
                     "--host", "127.0.0.1", "--port", "{port}", "--log-level", "warning"],
   "ready_path": "/openapi.json"
 }

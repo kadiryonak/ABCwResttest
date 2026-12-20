@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import Cookie, FastAPI, Header, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from ..instrumentation import (
+from src.instrumentation import (
     get_branch_catalog,
     get_branch_distances,
     get_line_catalog,
