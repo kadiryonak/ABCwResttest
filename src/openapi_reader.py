@@ -1,5 +1,8 @@
 """Read REST operations and input schemas from an OpenAPI document."""
 
+import json
+from pathlib import Path
+
 import requests
 
 
@@ -64,9 +67,21 @@ def parse_operations(document):
     return operations
 
 
-def load_operations(base_url, request_counter=None):
+def load_operations(source, request_counter=None):
+    """Load operations from a base URL, a ``SutConfig`` or a local file.
+
+    A plain string is treated as a base URL serving ``/openapi.json`` (the
+    original behaviour). Only HTTP downloads count against the request budget.
+    """
+    if isinstance(source, str):
+        url = source + "/openapi.json"
+        kind = "url"
+    else:
+        kind, url = source.openapi_location()
+    if kind == "file":
+        return parse_operations(json.loads(Path(url).read_text()))
     if request_counter is not None:
         request_counter.record_attempt()
-    response = requests.get(base_url + "/openapi.json", timeout=5)
+    response = requests.get(url, timeout=5)
     response.raise_for_status()
     return parse_operations(response.json())

@@ -153,14 +153,15 @@ def _control_actions(links, operation, count):
 
 def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
                                 request_counter=None, trials=2,
-                                max_bindings=4):
+                                max_bindings=4, config=None):
     """Run controlled groups for every inferred consumer when a reset exists."""
     reports = []
     for consumer, links in sorted(dependencies.items()):
         links = tuple(links)
-        reset_path = next((reset_path_for(operations_by_source[source])
+        reset_path = next((reset_path_for(operations_by_source[source], config)
                            for source in (consumer, *(link.producer for link in links))
-                           if reset_path_for(operations_by_source[source])), None)
+                           if reset_path_for(operations_by_source[source], config)),
+                          None)
         if not reset_path:
             reports.append(DependencyProbeReport(consumer, (), None,
                                                  "No configured reset path"))
@@ -274,7 +275,7 @@ def _covered(result):
 
 
 def compare_dependency(link, operations_by_source, base_url,
-                       consumer_action=None, producer_action=None):
+                       consumer_action=None, producer_action=None, config=None):
     """Run standalone and linked candidates from the same configured reset.
 
     This is one observation. No effect does not disprove a dependency; without
@@ -286,8 +287,8 @@ def compare_dependency(link, operations_by_source, base_url,
         consumer_action = random_sampling([consumer_operation])[0]
     if producer_action is None:
         producer_action = random_sampling([producer_operation])[0]
-    reset_path = (reset_path_for(consumer_operation)
-                  or reset_path_for(producer_operation))
+    reset_path = (reset_path_for(consumer_operation, config)
+                  or reset_path_for(producer_operation, config))
 
     standalone_status = None
     linked_status = None

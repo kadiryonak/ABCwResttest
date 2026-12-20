@@ -1,0 +1,42 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "WSGI inventory demo", "version": "1.0.0"},
+  "paths": {
+    "/items": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object", "required": ["quantity"],
+            "properties": {"quantity": {"type": "integer", "minimum": 0, "maximum": 100}}
+          }}}
+        },
+        "responses": {
+          "201": {"description": "Created", "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {"item_id": {"type": "integer"}, "category": {"type": "string"}}
+          }}}}
+        }
+      }
+    },
+    "/items/{item_id}/reservations": {
+      "post": {
+        "parameters": [{"name": "item_id", "in": "path", "required": true,
+                        "schema": {"type": "integer", "minimum": 0, "maximum": 100}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object", "required": ["amount"],
+            "properties": {"amount": {"type": "integer", "minimum": 0, "maximum": 100}}
+          }}}
+        },
+        "responses": {
+          "200": {"description": "Reservation result", "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {"reserved": {"type": "boolean"}, "discount": {"type": "boolean"}}
+          }}}}
+        }
+      }
+    }
+  }
+}

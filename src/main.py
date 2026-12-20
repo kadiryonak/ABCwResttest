@@ -9,12 +9,16 @@ from .dependency_validation import probe_inferred_dependencies
 from .openapi_reader import load_operations
 from .sampler import RequestCounter, execute_candidate, random_sampling, fitness_function
 from .search import ABC
-from .sequences import infer_dependencies, mutate_sequence, reset_path_for, sample_sequence
+from .sequences import infer_dependencies, mutate_sequence, sample_sequence
+from .sut_config import load_config
 
 
 random.seed(42)
 
-BASE_URL = os.environ.get("RESTTEST_BASE_URL", "http://127.0.0.1:8000")
+# SUT-specific settings (URL, OpenAPI source, reset) come from RESTTEST_CONFIG
+# or the demo defaults; the search below does not know which SUT it tests.
+SUT_CONFIG = load_config()
+BASE_URL = SUT_CONFIG.base_url
 MAX_ACTIONS = int(os.environ.get("RESTTEST_MAX_ACTIONS", "4"))
 HTTP_REQUEST_BUDGET = int(os.environ.get("RESTTEST_HTTP_BUDGET", "3000"))
 if MAX_ACTIONS < 1:
@@ -24,7 +28,7 @@ http_counter = RequestCounter(limit=HTTP_REQUEST_BUDGET)
 
 
 # OpenAPI'den operasyonları öğren.
-operations = load_operations(BASE_URL, http_counter)
+operations = load_operations(SUT_CONFIG, http_counter)
 
 
 # Her operasyonu bir kez çağırarak dal kimliklerini operasyonla eşleştir.
@@ -36,8 +40,8 @@ discovery_exhausted = False
 for operation in operations:
     candidate = random_sampling([operation])
     try:
-        execute_candidate(candidate, BASE_URL, archive, reset_path_for(operation),
-                          http_counter)
+        execute_candidate(candidate, BASE_URL, archive,
+                          SUT_CONFIG.reset_path_for(operation), http_counter)
     except RequestBudgetExceeded:
         discovery_exhausted = True
         print("HTTP request budget exhausted during operation discovery.")
@@ -48,7 +52,8 @@ probe_random_state = random.getstate()
 try:
     dependency_reports = (
         probe_inferred_dependencies(
-            operations_by_source, dependencies, BASE_URL, http_counter
+            operations_by_source, dependencies, BASE_URL, http_counter,
+            config=SUT_CONFIG,
         ) if not discovery_exhausted else []
     )
 finally:
@@ -76,7 +81,7 @@ while not discovery_exhausted:
     print(f"\nSearching for {branch_id}={outcome}")
 
     operation = operations_by_source[archive.branch_sources[branch_id]]
-    reset_path = reset_path_for(operation)
+    reset_path = SUT_CONFIG.reset_path_for(operation)
 
     def sample():
         return sample_sequence(operation, operations_by_source, dependencies,

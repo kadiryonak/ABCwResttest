@@ -1,3 +1,5 @@
+import json
+
 import requests
 from urllib.parse import quote
 
@@ -9,6 +11,29 @@ def _send_request(request_counter=None, **kwargs):
     if request_counter is not None:
         request_counter.record_attempt()
     return requests.request(**kwargs)
+
+
+TELEMETRY_HEADER = "x-resttest-telemetry"
+TELEMETRY_FIELDS = ("branch_catalog", "branch_prerequisites", "branch_distances")
+
+
+def read_telemetry(response):
+    """Split a SUT response into its own JSON body and the branch telemetry.
+
+    Telemetry is read from the ``x-resttest-telemetry`` header (middleware
+    channel, body untouched) or from body fields (in-band demo channel).
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = getattr(response, "text", None) or None
+    header = (getattr(response, "headers", None) or {}).get(TELEMETRY_HEADER)
+    if header is not None:
+        return body, json.loads(header)
+    if isinstance(body, dict) and "branch_distances" in body:
+        return body, {name: body.get(name, {} if name != "branch_catalog" else [])
+                      for name in TELEMETRY_FIELDS}
+    return body, None
 
 
 def _wire_value(value):
@@ -82,17 +107,20 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     for original in candidate:
         action = _resolve_references(original, results)
         response = _send_request(request_counter, **_request_kwargs(action, base_url))
-        payload = response.json()
-        if not isinstance(payload, dict) or "branch_distances" not in payload:
+        payload, telemetry = read_telemetry(response)
+        if telemetry is None:
             response.raise_for_status()
             raise ValueError(f"No branch telemetry from {action['method']} {action['path']}")
         results.append(payload)
-        prerequisites.update(payload.get("branch_prerequisites", {}))
-        for branch_id in payload["branch_catalog"]:
+        prerequisites.update({
+            branch_id: [tuple(guard) for guard in guards]
+            for branch_id, guards in telemetry.get("branch_prerequisites", {}).items()
+        })
+        for branch_id in telemetry["branch_catalog"]:
             if branch_id not in sources:
                 catalog.append(branch_id)
                 sources[branch_id] = (original["method"], original["path"])
-        for branch_id, measurement in payload["branch_distances"].items():
+        for branch_id, measurement in telemetry["branch_distances"].items():
             previous = distances.get(branch_id, measurement)
             distances[branch_id] = {
                 outcome: min(measurement[outcome], previous[outcome])
@@ -100,7 +128,8 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
             }
 
     combined = {
-        "result": results[-1].get("result"),
+        "result": (results[-1].get("result") if isinstance(results[-1], dict)
+                   and "branch_distances" in results[-1] else results[-1]),
         "branch_catalog": tuple(catalog),
         "branch_prerequisites": prerequisites,
         "branch_distances": distances,

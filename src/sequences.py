@@ -5,11 +5,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from .candidates import mutate_candidate, random_sampling
+from .sut_config import DEMO_CONFIG
 
-
-# Reset belongs to the test environment, not to dependency inference.
-RESET_PATHS = {"/resources": "/__reset", "/orders": "/__reset",
-               "/checkout": "/__reset", "/shipments": "/__reset"}
 INPUT_LOCATIONS = {"path": "path_params", "query": "params",
                    "header": "headers", "cookie": "cookies"}
 
@@ -105,12 +102,9 @@ def infer_dependencies(operations):
     return links
 
 
-def reset_path_for(operation):
-    path = operation["path"]
-    for collection, reset_path in RESET_PATHS.items():
-        if path == collection or path.startswith(collection + "/"):
-            return reset_path
-    return None
+def reset_path_for(operation, config=None):
+    """Reset belongs to the test environment (``SutConfig``), not to inference."""
+    return (config or DEMO_CONFIG).reset_path_for(operation)
 
 
 def _input_container(action, link):
