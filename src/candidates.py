@@ -318,3 +318,121 @@ def mutate_candidate(candidate, peer, operation=None, lower_bound=0, upper_bound
         other = peer_action.get(field, {}).get(name)
         values[name] = _mutate_value(values[name], other, schema, lower_bound, upper_bound)
     return result
+
+
+# Negative testing: deliberately break the input schema of one action, so the
+# SUT's validation and error handling (4xx answers, guard clauses) are exercised.
+
+_BROKEN_FORMATS = {"email": "not-an-email", "uuid": "not-a-uuid", "date": "2020-13-45",
+                   "date-time": "yesterday", "uri": "::not a uri::", "url": "::not a url::"}
+
+
+def _wrong_type(kind, in_body):
+    """A value of another JSON type (query/path values are strings on the wire)."""
+    if kind in ("integer", "number"):
+        return "not-a-number"
+    if kind == "boolean":
+        return "not-a-boolean"
+    if kind == "string" and in_body:
+        return 12345
+    if kind in ("array", "object") and in_body:
+        return "not-a-container"
+    return None
+
+
+def schema_violations(schema, in_body):
+    """Values that break ``schema``: list of ``(violation_name, value)``."""
+    if "const" in schema or "enum" in schema:
+        return [("enum", "__not_in_enum__")]
+    for composition in ("oneOf", "anyOf"):
+        if composition in schema:
+            options = [item for item in schema[composition] if item.get("type") != "null"]
+            return schema_violations(options[0], in_body) if len(options) == 1 else []
+    if "allOf" in schema:
+        schema = _merge_allof(schema)
+    kind = _kind(schema)
+    found = []
+    wrong = _wrong_type(kind, in_body)
+    if wrong is not None:
+        found.append(("type", wrong))
+    if kind in ("integer", "number"):
+        step = 1 if kind == "integer" else 0.5
+        for key in ("minimum", "exclusiveMinimum"):
+            if isinstance(schema.get(key), (int, float)) and not isinstance(schema[key], bool):
+                found.append(("below_minimum", schema[key] - step))
+        for key in ("maximum", "exclusiveMaximum"):
+            if isinstance(schema.get(key), (int, float)) and not isinstance(schema[key], bool):
+                found.append(("above_maximum", schema[key] + step))
+    if kind == "string":
+        if schema.get("minLength", 0) > 0:
+            found.append(("too_short", "x" * (schema["minLength"] - 1)))
+        if "maxLength" in schema:
+            found.append(("too_long", "x" * (schema["maxLength"] + 1)))
+        if schema.get("format") in _BROKEN_FORMATS:
+            found.append(("format", _BROKEN_FORMATS[schema["format"]]))
+        elif "pattern" in schema:
+            found.append(("pattern", "\u0000!"))
+    return found
+
+
+def _is_reference(value):
+    return isinstance(value, dict) and set(value) == {"$response"}
+
+
+def _violation_slots(action, operation):
+    """Every way to break this action: ``(description, apply)`` pairs."""
+    slots = []
+    for param in operation.get("parameters", []):
+        location = LOCATIONS.get(param.get("in", "query"))
+        values = action.get(location, {})
+        if _is_reference(values.get(param["name"])):
+            continue
+        schema = param.get("schema") or {"type": param.get("type")}
+        for name, value in schema_violations(schema, in_body=False):
+            slots.append((f"{param['in']}.{param['name']}:{name}",
+                          (location, (param["name"],), value)))
+        if param.get("required") and param.get("in") != "path":
+            slots.append((f"{param['in']}.{param['name']}:missing",
+                          (location, (param["name"],), _MISSING_VALUE)))
+    body = operation.get("request_body")
+    if body:
+        key = body_key(operation)
+        schema = body["schema"]
+        if body.get("required"):
+            slots.append((f"{key}:missing", (key, (), _MISSING_VALUE)))
+        current = action.get(key)
+        if isinstance(current, dict):
+            for name, child in schema.get("properties", {}).items():
+                if _is_reference(current.get(name)):
+                    continue
+                for violation, value in schema_violations(child, in_body=key == "json"):
+                    slots.append((f"{key}.{name}:{violation}", (key, (name,), value)))
+                if name in schema.get("required", []):
+                    slots.append((f"{key}.{name}:missing", (key, (name,), _MISSING_VALUE)))
+    if action.get("auth"):
+        slots.append(("auth:missing", ("auth", (), False)))
+    return slots
+
+
+_MISSING_VALUE = object()
+
+
+def violate_action(action, operation):
+    """Return ``(broken_action, description)`` or ``(action, None)`` if unbreakable."""
+    slots = _violation_slots(action, operation)
+    if not slots:
+        return action, None
+    description, (field, path, value) = random.choice(slots)
+    result = deepcopy(action)
+    if field == "auth":
+        result["auth"] = value
+        return result, description
+    if not path:
+        result.pop(field, None)
+        return result, description
+    container = result.setdefault(field, {})
+    if value is _MISSING_VALUE:
+        container.pop(path[0], None)
+    else:
+        container[path[0]] = value
+    return result, description

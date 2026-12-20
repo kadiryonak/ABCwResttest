@@ -29,16 +29,44 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertEqual(transform_response["branch_distances"]["transform:eq:2"]["true"], 0)
         self.assertNotIn("calculate:eq:1", transform_response["branch_distances"])
 
-    def test_main_discovers_and_covers_all_operations(self):
+    @staticmethod
+    def _run_main(**settings):
         random_state = random.getstate()
         try:
-            with patch("src.openapi_reader.requests.get", side_effect=lambda url, timeout:
-                       request_through_asgi("GET", url, timeout=timeout)):
-                with patch("src.sampler.requests.request", side_effect=request_through_asgi):
-                    with redirect_stdout(StringIO()):
-                        run = runpy.run_module("src.main", run_name="__main__")
+            with patch.dict(environ, settings):
+                with patch("src.openapi_reader.requests.get", side_effect=lambda url, timeout:
+                           request_through_asgi("GET", url, timeout=timeout)):
+                    with patch("src.sampler.requests.request",
+                               side_effect=request_through_asgi):
+                        with redirect_stdout(StringIO()):
+                            return runpy.run_module("src.main", run_name="__main__")
         finally:
             random.setstate(random_state)
+
+    def test_default_options_cover_every_target_with_free_sequences(self):
+        run = self._run_main()
+        archive = run["archive"]
+        self.assertEqual(len(archive.targets_of_kind(BRANCH)), 98)
+        self.assertEqual(len(archive.targets_of_kind(LINE)), 89)
+        self.assertEqual(len(archive.targets_of_kind(STATUS)), 19)
+        # Negative testing also reaches every documented 422.
+        self.assertEqual(archive.uncovered_targets, set())
+        self.assertEqual(archive.server_errors, {})
+        self.assertLess(run["http_counter"].sent, 3000)
+        suite = archive.compact_suite()
+        self.assertTrue(any(
+            action["path"] == "/shipments" and action["json"]["weight"] == 42
+            and action["json"]["receipt_id"] == {"$response": {
+                "action": test.index(next(item for item in test
+                                          if item["path"] == "/checkout")),
+                "path": ["result", "receipt_id"]}}
+            for test in suite for action in test
+            if any(item["path"] == "/checkout" for item in test)
+        ))
+
+    def test_legacy_options_reproduce_target_ending_search(self):
+        run = self._run_main(RESTTEST_SMART_SAMPLING="1", RESTTEST_NEGATIVE_RATE="0",
+                             RESTTEST_FREE_STRUCTURE="0")
 
         archive = run["archive"]
         self.assertEqual(len(run["dependency_reports"]), 5)
@@ -52,8 +80,10 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertEqual(len(archive.targets_of_kind(BRANCH)), 98)
         self.assertEqual(len(archive.targets_of_kind(LINE)), 89)
         self.assertEqual(len(archive.targets_of_kind(STATUS)), 19)
+        self.assertEqual(archive.evaluations, 852)
+        self.assertEqual(run["http_counter"].sent, 2079)
         # Every branch and line is covered. The documented 422 answers are not:
-        # the sampler only produces schema-valid inputs (no negative testing).
+        # this sampler only produces schema-valid inputs (no negative testing).
         self.assertEqual(
             {str(target) for target in archive.uncovered_targets},
             {f"status:{operation}=4xx" for operation in (

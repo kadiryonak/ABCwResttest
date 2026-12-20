@@ -20,7 +20,8 @@ from .dependency_validation import probe_inferred_dependencies
 from .openapi_reader import load_operations
 from .sampler import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
-from .sequences import infer_dependencies, mutate_sequence, sample_sequence
+from .sequences import (LEGACY_OPTIONS, SequenceOptions, infer_dependencies,
+                        mutate_sequence, sample_candidate)
 from .targets import BRANCH, documented_status_targets, line_targets, sort_key
 
 
@@ -72,9 +73,21 @@ class GenerationResult:
 
 def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                    max_actions=4, population_size=40, limit=5,
-                   max_iterations=10, probe_dependencies=True, log=print):
+                   max_iterations=10, probe_dependencies=True, log=print,
+                   smart_sampling=0.5, negative_rate=0.1, free_structure=True):
+    """``smart_sampling``, ``negative_rate`` and ``free_structure`` are the
+    ``SequenceOptions``; ``smart_sampling=1, negative_rate=0,
+    free_structure=False`` reproduces the target-ending sampler exactly."""
     if max_actions < 1:
         raise ValueError("max_actions must be positive")
+    options = SequenceOptions(max_actions=max_actions, smart_sampling=smart_sampling,
+                              negative_rate=negative_rate, free_structure=free_structure)
+    if (options.smart_sampling, options.negative_rate, options.free_structure) == (
+            LEGACY_OPTIONS.smart_sampling, LEGACY_OPTIONS.negative_rate,
+            LEGACY_OPTIONS.free_structure):
+        log("Sequence options: legacy (target-ending templates only)")
+    else:
+        log(f"Sequence options: {options}")
     search_class = STRATEGIES[strategy]
     random.seed(seed)
     http_counter = RequestCounter(limit=http_budget)
@@ -142,8 +155,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         reset_path = config.reset_path_for(operation)
 
         def sample(operation=operation):
-            return sample_sequence(operation, operations_by_source, dependencies,
-                                   max_actions=max_actions)
+            return sample_candidate(operation, operations_by_source, dependencies, options)
 
         def evaluate(candidate, branch_id=branch_id, outcome=outcome,
                      reset_path=reset_path):
@@ -151,10 +163,10 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                                     archive, reset_path, http_counter, auth)
 
         def mutate(candidate, peer, operation=operation, source=source):
-            if source in dependencies:
+            if options.free_structure or source in dependencies:
                 return mutate_sequence(candidate, peer, operations_by_source,
                                        dependencies=dependencies,
-                                       max_actions=max_actions)
+                                       max_actions=max_actions, options=options)
             return mutate_candidate(candidate, peer, operation,
                                     lower_bound=0, upper_bound=100)
 

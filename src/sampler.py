@@ -123,16 +123,29 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     line_catalog = []
     line_scores = {}
     statuses = []
-    for original in candidate:
-        action = _resolve_references(original, results)
+    stopped_at = None
+    stopped_reason = None
+    for position, original in enumerate(candidate):
+        try:
+            action = _resolve_references(original, results)
+        except (KeyError, IndexError, TypeError) as exc:
+            # A producer's response lacks the referenced field (it failed, for
+            # example after a negative mutation): the rest of the chain cannot
+            # be sent as written, so the sequence stops here.
+            stopped_at = position
+            stopped_reason = f"{type(exc).__name__}: {exc}"
+            break
         kwargs = _request_kwargs(action, base_url)
         if action.get("auth") and auth is not None:
             auth.apply(kwargs)
         response = _send_request(request_counter, **kwargs)
         payload, telemetry = read_telemetry(response)
         if telemetry is None:
-            response.raise_for_status()
-            raise ValueError(f"No branch telemetry from {action['method']} {action['path']}")
+            if response.status_code < 400:
+                raise ValueError(f"No branch telemetry from {action['method']} {action['path']}")
+            # A rejected request (for example framework validation answering
+            # 422 before any measured code runs) measured nothing.
+            telemetry = dict(_EMPTY_TELEMETRY)
         results.append(payload)
         statuses.append(response.status_code)
         prerequisites.update({
@@ -166,6 +179,8 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
         "line_scores": line_scores,
         "action_results": results,
         "action_statuses": statuses,
+        "stopped_at": stopped_at,
+        "stopped_reason": stopped_reason,
     }
     if archive is not None:
         covered_statuses = set()

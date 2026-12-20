@@ -4,11 +4,46 @@ import random
 from copy import deepcopy
 from dataclasses import dataclass
 
-from .candidates import BODY_KEYS, body_key, mutate_candidate, random_sampling
+from .candidates import BODY_KEYS, body_key, mutate_candidate, random_sampling, violate_action
 from .sut_config import DEMO_CONFIG
 
 INPUT_LOCATIONS = {"path": "path_params", "query": "params",
                    "header": "headers", "cookie": "cookies"}
+
+
+@dataclass(frozen=True)
+class SequenceOptions:
+    """How candidates are sampled and how their structure may change.
+
+    * ``smart_sampling``: probability of a dependency template ending at the
+      target's operation (EvoMaster's and DABC-HS's ``Pr``); otherwise a free
+      sequence of random operations is sampled.
+    * ``negative_rate``: probability that a sampled action, or a mutation,
+      deliberately breaks the input schema (negative testing).
+    * ``free_structure``: structure mutations may insert or replace any
+      operation and touch the last action; otherwise only producers of the
+      target action are inserted, as before.
+    """
+
+    max_actions: int = 4
+    smart_sampling: float = 0.5
+    negative_rate: float = 0.1
+    free_structure: bool = True
+
+
+# The behaviour before free sampling: every candidate is a template ending at
+# the target's operation. It draws exactly the same random numbers as before.
+LEGACY_OPTIONS = SequenceOptions(smart_sampling=1.0, negative_rate=0.0,
+                                 free_structure=False)
+
+
+def _chance(probability):
+    """``random.random() < probability`` without drawing for 0 or 1."""
+    if probability <= 0:
+        return False
+    if probability >= 1:
+        return True
+    return random.random() < probability
 
 
 @dataclass(frozen=True)
@@ -181,6 +216,41 @@ def sample_sequence(operation, operations_by_source, dependencies=None, max_acti
     return build(operation, max_actions, {source})
 
 
+def sample_free_sequence(operations_by_source, dependencies, max_actions=3):
+    """Random operations in random order; inputs bind to earlier producers."""
+    if max_actions < 1:
+        raise ValueError("max_actions must be positive")
+    operations = list(operations_by_source.values())
+    result = []
+    for position in range(random.randint(1, max_actions)):
+        result.append(random_sampling([random.choice(operations)])[0])
+        _bind_available_links(result, position, dependencies)
+    return result
+
+
+def apply_negative_testing(candidate, operations_by_source, rate):
+    """Break the schema of each action with probability ``rate``."""
+    if rate <= 0:
+        return candidate
+    result = list(candidate)
+    for index, action in enumerate(result):
+        if _chance(rate):
+            source = (action["method"], action["path"])
+            result[index], _ = violate_action(action, operations_by_source[source])
+    return result
+
+
+def sample_candidate(operation, operations_by_source, dependencies, options):
+    """A template for ``operation`` (probability ``smart_sampling``) or a free sequence."""
+    if _chance(options.smart_sampling):
+        candidate = sample_sequence(operation, operations_by_source, dependencies,
+                                    max_actions=options.max_actions)
+    else:
+        candidate = sample_free_sequence(operations_by_source, dependencies,
+                                         options.max_actions)
+    return apply_negative_testing(candidate, operations_by_source, options.negative_rate)
+
+
 def _visit_references(value, callback):
     if isinstance(value, dict):
         if set(value) == {"$response"}:
@@ -221,6 +291,31 @@ def insert_producer(candidate, position, link, producer_action, dependencies=Non
     return result
 
 
+def insert_action(candidate, position, action, dependencies):
+    """Insert any action; shift later references and bind what can be bound."""
+    if position < 0 or position > len(candidate):
+        raise ValueError("Insert position out of range")
+    result = deepcopy(candidate)
+    for later in result[position:]:
+        _visit_references(later, lambda reference: reference.__setitem__(
+            "action", reference["action"] + 1 if reference["action"] >= position
+            else reference["action"]
+        ))
+    result.insert(position, deepcopy(action))
+    for index in range(position, len(result)):
+        _bind_available_links(result, index, dependencies)
+    validate_sequence(result)
+    return result
+
+
+def replace_action(candidate, position, action, operations_by_source, dependencies):
+    """Put another operation at ``position``; repair fields that used the old one."""
+    if len(candidate) == 1:
+        return [deepcopy(action)]
+    removed = remove_action(candidate, position, operations_by_source, allow_last=True)
+    return insert_action(removed, position, action, dependencies)
+
+
 _MISSING = object()
 
 
@@ -254,9 +349,15 @@ def _repair_removed(value, sampled, removed_index):
     return value
 
 
-def remove_action(candidate, position, operations_by_source):
-    """Remove a non-target action; resample fields that depended on it."""
-    if position >= len(candidate) - 1:
+def remove_action(candidate, position, operations_by_source, allow_last=False):
+    """Remove an action; resample fields that depended on it.
+
+    The last action is the target action of a template and is kept unless
+    ``allow_last`` (free structure). A candidate never becomes empty.
+    """
+    last = len(candidate) - 1
+    if len(candidate) < 2 or position < 0 or position > last or (
+            position == last and not allow_last):
         raise ValueError("Cannot remove the target action")
     result = deepcopy(candidate)
     result.pop(position)
@@ -269,9 +370,13 @@ def remove_action(candidate, position, operations_by_source):
     return result
 
 
-def swap_prefix_actions(candidate, position):
-    """Swap two prefix actions only when references stay backward pointing."""
-    if position < 0 or position + 1 >= len(candidate) - 1:
+def swap_prefix_actions(candidate, position, allow_last=False):
+    """Swap two neighbouring actions when references stay backward pointing.
+
+    Without ``allow_last`` only prefix actions move and the target stays last.
+    """
+    limit = len(candidate) if allow_last else len(candidate) - 1
+    if position < 0 or position + 1 >= limit:
         raise ValueError("Only prefix actions can be swapped")
     result = deepcopy(candidate)
     result[position], result[position + 1] = result[position + 1], result[position]
@@ -317,13 +422,38 @@ def _mutate_action_value(candidate, index, peer, operations_by_source, dependenc
 
 
 def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
-                    upper_bound=100, dependencies=None, max_actions=3):
-    """Mutate values or sequence structure while keeping references valid."""
+                    upper_bound=100, dependencies=None, max_actions=3, options=None):
+    """Mutate values or sequence structure while keeping references valid.
+
+    ``options`` (``SequenceOptions``) enables free structure changes and
+    negative testing; ``None`` keeps the original target-ending behaviour.
+    """
     if max_actions < 1 or len(candidate) > max_actions:
         raise ValueError("Candidate exceeds max_actions")
     if dependencies is None:
         dependencies = infer_dependencies(operations_by_source.values())
+    options = options or LEGACY_OPTIONS
+    free = options.free_structure
     result = deepcopy(candidate)
+    if free:
+        operations = list(operations_by_source.values())
+        if len(result) < max_actions and random.random() < 0.1:
+            action = random_sampling([random.choice(operations)])[0]
+            return insert_action(result, random.randint(0, len(result)), action,
+                                 dependencies)
+        if random.random() < 0.1:
+            action = random_sampling([random.choice(operations)])[0]
+            return replace_action(result, random.randrange(len(result)), action,
+                                  operations_by_source, dependencies)
+    if _chance(options.negative_rate):
+        index = random.randrange(len(result))
+        action = result[index]
+        broken, description = violate_action(
+            action, operations_by_source[(action["method"], action["path"])])
+        if description is not None:
+            result[index] = broken
+            validate_sequence(result)
+            return result
     if len(result) < max_actions and random.random() < 0.15:
         choices = [(index, link) for index, action in enumerate(result)
                    for link in dependencies.get((action["method"], action["path"]), [])
@@ -335,11 +465,13 @@ def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
             producer = random_sampling([operations_by_source[link.producer]])[0]
             return insert_producer(result, index, link, producer, dependencies)
     if len(result) > 1 and random.random() < 0.15:
-        return remove_action(result, random.randrange(len(result) - 1),
-                             operations_by_source)
-    if len(result) > 2 and random.random() < 0.1:
+        return remove_action(result, random.randrange(len(result) - (0 if free else 1)),
+                             operations_by_source, allow_last=free)
+    if len(result) > (1 if free else 2) and random.random() < 0.1:
         try:
-            return swap_prefix_actions(result, random.randrange(len(result) - 2))
+            return swap_prefix_actions(
+                result, random.randrange(len(result) - (1 if free else 2)),
+                allow_last=free)
         except ValueError:
             pass
 

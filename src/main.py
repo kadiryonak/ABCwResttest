@@ -2,7 +2,9 @@
 
 Settings come from environment variables:
 RESTTEST_CONFIG (SUT config file), RESTTEST_BASE_URL, RESTTEST_STRATEGY
-(``abc`` or ``random``), RESTTEST_SEED, RESTTEST_MAX_ACTIONS, RESTTEST_HTTP_BUDGET.
+(``abc`` or ``random``), RESTTEST_SEED, RESTTEST_MAX_ACTIONS, RESTTEST_HTTP_BUDGET,
+RESTTEST_SMART_SAMPLING (0.5), RESTTEST_NEGATIVE_RATE (0.1) and
+RESTTEST_FREE_STRUCTURE (1; 0 with SMART_SAMPLING=1 and NEGATIVE_RATE=0 is legacy).
 """
 
 import json
@@ -21,13 +23,18 @@ STRATEGY = os.environ.get("RESTTEST_STRATEGY", "abc")
 SEED = int(os.environ.get("RESTTEST_SEED", "42"))
 MAX_ACTIONS = int(os.environ.get("RESTTEST_MAX_ACTIONS", "4"))
 HTTP_REQUEST_BUDGET = int(os.environ.get("RESTTEST_HTTP_BUDGET", "3000"))
+SMART_SAMPLING = float(os.environ.get("RESTTEST_SMART_SAMPLING", "0.5"))
+NEGATIVE_RATE = float(os.environ.get("RESTTEST_NEGATIVE_RATE", "0.1"))
+FREE_STRUCTURE = os.environ.get("RESTTEST_FREE_STRUCTURE", "1") not in ("0", "false", "no")
 if MAX_ACTIONS < 1:
     raise ValueError("RESTTEST_MAX_ACTIONS must be positive")
 if STRATEGY not in STRATEGIES:
     raise ValueError(f"RESTTEST_STRATEGY must be one of {sorted(STRATEGIES)}")
 
 result = run_generation(SUT_CONFIG, strategy=STRATEGY, seed=SEED,
-                        http_budget=HTTP_REQUEST_BUDGET, max_actions=MAX_ACTIONS)
+                        http_budget=HTTP_REQUEST_BUDGET, max_actions=MAX_ACTIONS,
+                        smart_sampling=SMART_SAMPLING, negative_rate=NEGATIVE_RATE,
+                        free_structure=FREE_STRUCTURE)
 archive = result.archive
 http_counter = result.http_counter
 operations = result.operations

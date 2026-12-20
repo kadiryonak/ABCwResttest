@@ -258,10 +258,9 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
             validate_sequence(candidate)
             before = counter.sent
             try:
-                response, payload = execute_candidate(candidate, base_url,
-                                                      reset_path=reset_path,
-                                                      request_counter=counter,
-                                                      auth=auth)
+                response, payload = _complete(execute_candidate(
+                    candidate, base_url, reset_path=reset_path,
+                    request_counter=counter, auth=auth))
                 cases.append(BindingCase(
                     trial=trial, bindings=bindings, status=response.status_code,
                     covered=_covered(payload["action_results"][-1]),
@@ -273,6 +272,15 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
                                          f"{type(exc).__name__}: {exc}",
                                          counter.sent - before))
     return DependencyGroupEvidence(links, tuple(cases), reset_path)
+
+
+def _complete(execution):
+    """A probe needs every action sent; a broken reference makes it inconclusive."""
+    response, payload = execution
+    if payload["stopped_at"] is not None:
+        raise ValueError(f"Chain stopped at action {payload['stopped_at']}: "
+                         f"{payload['stopped_reason']}")
+    return response, payload
 
 
 def _covered(result):
@@ -309,10 +317,10 @@ def compare_dependency(link, operations_by_source, base_url,
         )
         standalone_status = standalone_response.status_code
         standalone_covered = _covered(standalone["action_results"][-1])
-        linked_response, linked = execute_candidate(
+        linked_response, linked = _complete(execute_candidate(
             bind_sequence(link, producer_action, consumer_action),
             base_url, reset_path=reset_path, auth=auth,
-        )
+        ))
         linked_status = linked_response.status_code
         bound_value = linked["action_results"][0]
         for key in link.response_path:

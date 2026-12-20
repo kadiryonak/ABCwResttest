@@ -40,7 +40,24 @@ SUTS = {
                      "hard_target": branch_target("create_shipment:eq:2", True)},
     "wsgi-inventory": {"config": ROOT / "examples" / "wsgi_inventory" / "resttest.json",
                        "hard_target": branch_target("reserve_item:eq:3", True)},
+    # Needs --live and a running PostgreSQL (benchmark/fastapi-template/postgres.sh).
+    "fastapi-template": {"config": ROOT / "benchmark" / "fastapi-template" / "resttest.json",
+                         "hard_target": None, "live_only": True},
 }
+
+# Sequence options per profile; a variant is "strategy" or "strategy:profile".
+PROFILES = {
+    "b1": {},  # run_generation defaults: free sampling, free structure, negative testing
+    "legacy": {"smart_sampling": 1.0, "negative_rate": 0.0, "free_structure": False},
+}
+
+
+def parse_variant(variant):
+    strategy, _, profile = variant.partition(":")
+    profile = profile or "b1"
+    if profile not in PROFILES:
+        raise SystemExit(f"Unknown profile {profile!r}; choose from {sorted(PROFILES)}")
+    return strategy, profile
 
 
 def _in_memory_sender(name):
@@ -69,14 +86,18 @@ def requests_to_full_coverage(trace, total):
     return next((sent for sent, count in trace if count == total), None)
 
 
-def run_one(name, strategy, seed, budget, live):
+def run_one(name, variant, seed, budget, live):
+    strategy, profile = parse_variant(variant)
+    options = PROFILES[profile]
+    if SUTS[name].get("live_only") and not live:
+        raise SystemExit(f"{name} can only run with --live")
     config = load_config(SUTS[name]["config"], environ={})
     sink = io.StringIO()
     started = time.perf_counter()
     if live:
         with running_sut(config) as live_config, contextlib.redirect_stdout(sink):
             result = run_generation(live_config, strategy=strategy, seed=seed,
-                                    http_budget=budget, log=lambda *_: None)
+                                    http_budget=budget, log=lambda *_: None, **options)
     else:
         base_url, sender = _in_memory_sender(name)
         from dataclasses import replace
@@ -86,7 +107,7 @@ def run_one(name, strategy, seed, budget, live):
                       side_effect=lambda url, timeout=5, **_: sender("GET", url, timeout=timeout)), \
                 contextlib.redirect_stdout(sink):
             result = run_generation(config, strategy=strategy, seed=seed,
-                                    http_budget=budget, log=lambda *_: None)
+                                    http_budget=budget, log=lambda *_: None, **options)
     archive = result.archive
     return {
         "elapsed_s": time.perf_counter() - started,
@@ -130,7 +151,11 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--budgets", default="500,1000,2000,3000")
-    parser.add_argument("--strategies", default="abc,random")
+    parser.add_argument("--strategies", default="abc,random",
+                        help="variants: strategy or strategy:profile "
+                             f"(profiles: {', '.join(PROFILES)}; default b1)")
+    parser.add_argument("--baseline", default="random",
+                        help="variant the others are compared with (MWU, A12)")
     parser.add_argument("--suts", default=",".join(SUTS))
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--out", default=str(ROOT / "benchmark-results"))
@@ -150,7 +175,7 @@ def main():
                 run = run_one(name, strategy, seed, budgets[-1], args.live)
                 total = run["total_targets"]
                 full = requests_to_full_coverage(run["trace"], total)
-                hard_at = run["first_covered"].get(hard)
+                hard_at = run["first_covered"].get(hard) if hard else None
                 for budget in budgets:
                     rows.append({
                         "sut": name, "strategy": strategy, "seed": seed,
@@ -161,7 +186,7 @@ def main():
                         "hard_target_covered": int(hard_at is not None and hard_at <= budget),
                         "requests_to_hard_target": hard_at if hard_at is not None and hard_at <= budget else "",
                     })
-                print(f"{name:15s} {strategy:7s} seed={seed:2d} "
+                print(f"{name:15s} {strategy:13s} seed={seed:2d} "
                       f"covered={coverage_at(run['trace'], budgets[-1])}/{total} "
                       f"full@{full} hard@{hard_at} {run['elapsed_s']:.1f}s", flush=True)
 
@@ -174,7 +199,7 @@ def main():
     lines = [f"# Benchmark {stamp}", "",
              f"Seeds: {args.seeds} (0..{args.seeds - 1}); mode: {'live TCP' if args.live else 'in-memory'}; "
              f"strategies: {', '.join(strategies)}.", "",
-             "| SUT | Budget | Strategy | Covered mean (sd) | Median | Full cov. runs | Hard target runs | p (MWU vs random) | Â12 |",
+             f"| SUT | Budget | Variant | Covered mean (sd) | Median | Full cov. runs | Hard target runs | p (MWU vs {args.baseline}) | Â12 |",
              "|---|---|---|---|---|---|---|---|---|"]
     for name in suts:
         for budget in budgets:
@@ -185,9 +210,9 @@ def main():
                 covered = [row["covered"] for row in group]
                 total = group[0]["total_targets"]
                 test = ""
-                if strategy != "random" and "random" in groups:
-                    p_value, a12 = mann_whitney(covered,
-                                                [row["covered"] for row in groups["random"]])
+                if strategy != args.baseline and args.baseline in groups:
+                    p_value, a12 = mann_whitney(
+                        covered, [row["covered"] for row in groups[args.baseline]])
                     test = f"{p_value:.4f} | {a12:.2f}"
                 else:
                     test = "— | —"
