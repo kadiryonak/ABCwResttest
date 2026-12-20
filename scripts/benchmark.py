@@ -1,0 +1,208 @@
+"""Compare search strategies on the same SUTs, HTTP budgets and seeds.
+
+Each (SUT, strategy, seed) is run once with the largest budget. Coverage at a
+smaller budget B is read from the coverage trace (last value with at most B
+requests sent): the budget only decides when to stop, so this equals a separate
+run with budget B (checked in tests/test_benchmark.py).
+
+By default SUTs run in memory (FastAPI demo through ASGI, WSGI example through
+WSGI) so that results are deterministic and fast; HTTP requests are still
+counted exactly as on a network. ``--live`` starts each SUT from its config
+and uses real TCP instead.
+
+Usage:
+  venv/bin/python scripts/benchmark.py --seeds 20 --budgets 500,1000,2000,3000
+"""
+
+import argparse
+import contextlib
+import csv
+import importlib.util
+import io
+import math
+import statistics
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.generator import run_generation  # noqa: E402
+from src.sut_config import load_config, running_sut  # noqa: E402
+
+
+SUTS = {
+    "fastapi-demo": {"config": ROOT / "resttest.demo.json",
+                     "hard_target": ("create_shipment:eq:2", True)},
+    "wsgi-inventory": {"config": ROOT / "examples" / "wsgi_inventory" / "resttest.json",
+                       "hard_target": ("reserve_item:eq:3", True)},
+}
+
+
+def _in_memory_sender(name):
+    """Return (base_url, requests.request replacement) for an in-memory SUT."""
+    if name == "fastapi-demo":
+        from tests.asgi_client import request_through_asgi
+        return "http://127.0.0.1:8000", request_through_asgi
+    from tests.wsgi_client import make_wsgi_requester
+    spec = importlib.util.spec_from_file_location(
+        "wsgi_inventory_app", SUTS[name]["config"].parent / "app.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return "http://wsgi.test", make_wsgi_requester(module.app)
+
+
+def coverage_at(trace, budget):
+    covered = 0
+    for sent, count in trace:
+        if sent > budget:
+            break
+        covered = count
+    return covered
+
+
+def requests_to_full_coverage(trace, total):
+    return next((sent for sent, count in trace if count == total), None)
+
+
+def run_one(name, strategy, seed, budget, live):
+    config = load_config(SUTS[name]["config"], environ={})
+    sink = io.StringIO()
+    started = time.perf_counter()
+    if live:
+        with running_sut(config) as live_config, contextlib.redirect_stdout(sink):
+            result = run_generation(live_config, strategy=strategy, seed=seed,
+                                    http_budget=budget, log=lambda *_: None)
+    else:
+        base_url, sender = _in_memory_sender(name)
+        from dataclasses import replace
+        config = replace(config, base_url=base_url)
+        with patch("src.sampler.requests.request", side_effect=sender), \
+                patch("src.openapi_reader.requests.get",
+                      side_effect=lambda url, timeout=5, **_: sender("GET", url, timeout=timeout)), \
+                contextlib.redirect_stdout(sink):
+            result = run_generation(config, strategy=strategy, seed=seed,
+                                    http_budget=budget, log=lambda *_: None)
+    archive = result.archive
+    return {
+        "elapsed_s": time.perf_counter() - started,
+        "total_targets": len(archive.targets),
+        "trace": archive.trace,
+        "first_covered": archive.first_covered,
+        "evaluations": archive.evaluations,
+        "http_sent": result.http_counter.sent,
+    }
+
+
+def mann_whitney(x, y):
+    """Two-sided Mann-Whitney U (normal approximation, tie-corrected) and A12."""
+    combined = sorted((value, group) for group, values in ((0, x), (1, y))
+                      for value in values)
+    ranks = [0.0] * len(combined)
+    index = 0
+    ties = []
+    while index < len(combined):
+        end = index
+        while end + 1 < len(combined) and combined[end + 1][0] == combined[index][0]:
+            end += 1
+        for position in range(index, end + 1):
+            ranks[position] = (index + end) / 2 + 1
+        ties.append(end - index + 1)
+        index = end + 1
+    n1, n2 = len(x), len(y)
+    rank_x = sum(rank for rank, (_, group) in zip(ranks, combined) if group == 0)
+    u1 = rank_x - n1 * (n1 + 1) / 2
+    a12 = u1 / (n1 * n2)
+    n = n1 + n2
+    variance = n1 * n2 / 12 * ((n + 1) - sum(t ** 3 - t for t in ties) / (n * (n - 1)))
+    if variance <= 0:
+        return 1.0, a12
+    z = (abs(u1 - n1 * n2 / 2) - 0.5) / math.sqrt(variance)
+    return math.erfc(max(z, 0) / math.sqrt(2)), a12
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--seeds", type=int, default=10)
+    parser.add_argument("--budgets", default="500,1000,2000,3000")
+    parser.add_argument("--strategies", default="abc,random")
+    parser.add_argument("--suts", default=",".join(SUTS))
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--out", default=str(ROOT / "benchmark-results"))
+    args = parser.parse_args()
+
+    budgets = sorted(int(value) for value in args.budgets.split(","))
+    strategies = args.strategies.split(",")
+    suts = args.suts.split(",")
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    rows = []
+    for name in suts:
+        hard = SUTS[name]["hard_target"]
+        for strategy in strategies:
+            for seed in range(args.seeds):
+                run = run_one(name, strategy, seed, budgets[-1], args.live)
+                total = run["total_targets"]
+                full = requests_to_full_coverage(run["trace"], total)
+                hard_at = run["first_covered"].get(hard)
+                for budget in budgets:
+                    rows.append({
+                        "sut": name, "strategy": strategy, "seed": seed,
+                        "budget": budget, "covered": coverage_at(run["trace"], budget),
+                        "total_targets": total,
+                        "full_coverage": int(full is not None and full <= budget),
+                        "requests_to_full": full if full is not None and full <= budget else "",
+                        "hard_target_covered": int(hard_at is not None and hard_at <= budget),
+                        "requests_to_hard_target": hard_at if hard_at is not None and hard_at <= budget else "",
+                    })
+                print(f"{name:15s} {strategy:7s} seed={seed:2d} "
+                      f"covered={coverage_at(run['trace'], budgets[-1])}/{total} "
+                      f"full@{full} hard@{hard_at} {run['elapsed_s']:.1f}s", flush=True)
+
+    csv_path = out_dir / f"runs-{stamp}.csv"
+    with csv_path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    lines = [f"# Benchmark {stamp}", "",
+             f"Seeds: {args.seeds} (0..{args.seeds - 1}); mode: {'live TCP' if args.live else 'in-memory'}; "
+             f"strategies: {', '.join(strategies)}.", "",
+             "| SUT | Budget | Strategy | Covered mean (sd) | Median | Full cov. runs | Hard target runs | p (MWU vs random) | Â12 |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for name in suts:
+        for budget in budgets:
+            groups = {strategy: [row for row in rows if row["sut"] == name
+                                 and row["budget"] == budget and row["strategy"] == strategy]
+                      for strategy in strategies}
+            for strategy, group in groups.items():
+                covered = [row["covered"] for row in group]
+                total = group[0]["total_targets"]
+                test = ""
+                if strategy != "random" and "random" in groups:
+                    p_value, a12 = mann_whitney(covered,
+                                                [row["covered"] for row in groups["random"]])
+                    test = f"{p_value:.4f} | {a12:.2f}"
+                else:
+                    test = "— | —"
+                lines.append(
+                    f"| {name} | {budget} | {strategy} | "
+                    f"{statistics.mean(covered):.1f}/{total} ({statistics.pstdev(covered):.1f}) | "
+                    f"{statistics.median(covered):g} | "
+                    f"{sum(row['full_coverage'] for row in group)}/{len(group)} | "
+                    f"{sum(row['hard_target_covered'] for row in group)}/{len(group)} | {test} |")
+    summary = "\n".join(lines) + "\n"
+    summary_path = out_dir / f"summary-{stamp}.md"
+    summary_path.write_text(summary)
+    print()
+    print(summary)
+    print(f"Runs: {csv_path}\nSummary: {summary_path}")
+
+
+if __name__ == "__main__":
+    main()

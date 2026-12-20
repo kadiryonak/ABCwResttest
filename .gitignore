@@ -14,3 +14,4 @@ __pycache__/
 .aws/
 .gitdata/
 docs/
+benchmark-results/
