@@ -23,6 +23,7 @@ from src.openapi_reader import load_operations
 from src.sampler import execute_candidate, read_telemetry
 from src.sequences import infer_dependencies
 from src.sut_config import DEMO_CONFIG, SutConfig, load_config
+from src.targets import BRANCH, LINE
 from tests.wsgi_client import make_wsgi_requester
 
 
@@ -191,7 +192,8 @@ class FrameworkIndependentSearchTests(unittest.TestCase):
             random.setstate(state)
         archive = run["archive"]
         self.assertEqual(archive.uncovered_targets, set())
-        self.assertEqual(len(archive.targets), 8)
+        self.assertEqual(len(archive.targets_of_kind(BRANCH)), 8)
+        self.assertEqual(len(archive.targets_of_kind(LINE)), 14)
         self.assertTrue(any(
             len(test) == 2 and test[1]["path_params"]["item_id"] == {
                 "$response": {"action": 0, "path": ["item_id"]}}

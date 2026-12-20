@@ -4,14 +4,18 @@ import operator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from .lines import reset_line_coverage
+
 
 _branch_distances = ContextVar("branch_distances", default=None)
 _active_branches = ContextVar("active_branches", default=None)
 
 
 def reset_branch_distances():
+    """Start a new request: clear branch and line measurements."""
     _branch_distances.set({})
     _active_branches.set({})
+    reset_line_coverage()
 
 
 def _register_instrumented_function(branch_ids, prerequisites):

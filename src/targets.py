@@ -8,8 +8,8 @@ A target is a ``(kind, name, outcome)`` triple:
 * ``status``: ``name`` is ``"METHOD /path"`` and ``outcome`` is a status class
   such as ``"2xx"``.
 
-Only branch targets are produced at the moment; the other kinds are declared so
-that the archive, the reports and the search can treat every kind the same way.
+Branch and line targets are measured; status targets are declared so that the
+archive, the reports and the search can treat every kind the same way.
 """
 
 from typing import NamedTuple
@@ -55,6 +55,19 @@ def covered_branch_targets(branch_distances):
         for outcome, key in ((True, "true"), (False, "false"))
         if distances[key] == 0
     }
+
+
+def line_target(line_id):
+    return Target(LINE, line_id)
+
+
+def line_targets(line_ids):
+    return {line_target(line_id) for line_id in line_ids}
+
+
+def covered_line_targets(line_scores):
+    """Lines that completed (score 1); interrupted lines (0.5) stay uncovered."""
+    return {line_target(line_id) for line_id, score in line_scores.items() if score >= 1}
 
 
 def sort_key(target):

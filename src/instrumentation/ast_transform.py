@@ -5,6 +5,7 @@ import inspect
 import textwrap
 from functools import update_wrapper
 
+from .lines import register_function_lines, statement_lines
 from .runtime import (
     _record_boolop,
     _record_chain,
@@ -389,8 +390,11 @@ def instrument_branches(function):
     """Instrument supported conditions and control-flow constructs."""
     source = textwrap.dedent(inspect.getsource(function))
     tree = ast.parse(source)
+    # Compile with the file's real line numbers so line targets match the source.
+    ast.increment_lineno(tree, function.__code__.co_firstlineno - 1)
     definition = tree.body[0]
     definition.decorator_list = []
+    lines, raise_lines = statement_lines(definition)
 
     transformer = _ComparisonTransformer(function.__name__)
     tree = transformer.visit(tree)
@@ -431,7 +435,11 @@ def instrument_branches(function):
     namespace["_instrumented_prerequisites"] = transformer.prerequisites
     filename = inspect.getsourcefile(function) or "<instrumented>"
     exec(compile(tree, filename, "exec"), namespace)
-    wrapped = update_wrapper(namespace[function.__name__], function)
+    compiled = namespace[function.__name__]
+    line_ids = register_function_lines(function.__name__, compiled.__code__,
+                                       lines, raise_lines)
+    wrapped = update_wrapper(compiled, function)
+    wrapped.__line_ids__ = line_ids
     wrapped.__branch_ids__ = tuple(transformer.branch_ids)
     wrapped.__branch_prerequisites__ = transformer.prerequisites
     return wrapped

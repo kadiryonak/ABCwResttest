@@ -6,6 +6,8 @@ from pydantic import BaseModel
 from ..instrumentation import (
     get_branch_catalog,
     get_branch_distances,
+    get_line_catalog,
+    get_line_scores,
     get_branch_prerequisites,
     reset_branch_distances,
 )
@@ -165,4 +167,6 @@ def _response(result):
         "branch_catalog": get_branch_catalog(),
         "branch_prerequisites": get_branch_prerequisites(),
         "branch_distances": get_branch_distances(),
+        "line_catalog": get_line_catalog(),
+        "line_scores": get_line_scores(),
     }

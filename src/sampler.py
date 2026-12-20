@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 from .budget import RequestCounter
 from .candidates import random_sampling
+from .targets import covered_line_targets, line_targets
 
 
 def _send_request(request_counter=None, **kwargs):
@@ -14,7 +15,10 @@ def _send_request(request_counter=None, **kwargs):
 
 
 TELEMETRY_HEADER = "x-resttest-telemetry"
-TELEMETRY_FIELDS = ("branch_catalog", "branch_prerequisites", "branch_distances")
+TELEMETRY_FIELDS = ("branch_catalog", "branch_prerequisites", "branch_distances",
+                    "line_catalog", "line_scores")
+_EMPTY_TELEMETRY = {"branch_catalog": [], "branch_prerequisites": {}, "branch_distances": {},
+                    "line_catalog": [], "line_scores": {}}
 
 
 def read_telemetry(response):
@@ -29,9 +33,9 @@ def read_telemetry(response):
         body = getattr(response, "text", None) or None
     header = (getattr(response, "headers", None) or {}).get(TELEMETRY_HEADER)
     if header is not None:
-        return body, json.loads(header)
+        return body, {**_EMPTY_TELEMETRY, **json.loads(header)}
     if isinstance(body, dict) and "branch_distances" in body:
-        return body, {name: body.get(name, {} if name != "branch_catalog" else [])
+        return body, {name: body.get(name, _EMPTY_TELEMETRY[name])
                       for name in TELEMETRY_FIELDS}
     return body, None
 
@@ -104,6 +108,8 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     prerequisites = {}
     distances = {}
     sources = {}
+    line_catalog = []
+    line_scores = {}
     for original in candidate:
         action = _resolve_references(original, results)
         response = _send_request(request_counter, **_request_kwargs(action, base_url))
@@ -127,16 +133,26 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
                 for outcome in ("true", "false")
             }
 
+        # A line keeps its best score over the actions of the sequence.
+        line_catalog.extend(line_id for line_id in telemetry["line_catalog"]
+                            if line_id not in line_catalog)
+        for line_id, score in telemetry["line_scores"].items():
+            line_scores[line_id] = max(score, line_scores.get(line_id, 0))
+
     combined = {
         "result": (results[-1].get("result") if isinstance(results[-1], dict)
                    and "branch_distances" in results[-1] else results[-1]),
         "branch_catalog": tuple(catalog),
         "branch_prerequisites": prerequisites,
         "branch_distances": distances,
+        "line_catalog": tuple(line_catalog),
+        "line_scores": line_scores,
         "action_results": results,
     }
     if archive is not None:
-        archive.record(candidate, distances, catalog, branch_sources=sources)
+        archive.record(candidate, distances, catalog, branch_sources=sources,
+                       known_targets=line_targets(line_catalog),
+                       covered_targets=covered_line_targets(line_scores))
 
     return response, combined
 

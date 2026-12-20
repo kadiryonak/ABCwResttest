@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from src.sut.api import calculate_endpoint, transform_endpoint
 from tests.asgi_client import request_through_asgi
-from src.targets import branch_target
+from src.targets import BRANCH, LINE, branch_target
 
 
 class MultiEndpointTests(unittest.TestCase):
@@ -49,7 +49,8 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertGreater(run["http_counter"].sent,
                            run["archive"].evaluations)
         self.assertGreater(archive.evaluations, 0)
-        self.assertEqual(len(archive.targets), 98)
+        self.assertEqual(len(archive.targets_of_kind(BRANCH)), 98)
+        self.assertEqual(len(archive.targets_of_kind(LINE)), 89)
         self.assertEqual(archive.uncovered_targets, set())
         self.assertEqual(
             {operation["path"] for operation in run["operations"]},

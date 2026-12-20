@@ -17,6 +17,7 @@ that send headers first are not supported.
 
 import json
 
+from .lines import get_line_catalog, get_line_scores
 from .runtime import (
     get_branch_catalog,
     get_branch_distances,
@@ -37,6 +38,8 @@ def telemetry_snapshot():
             for branch_id, guards in get_branch_prerequisites().items()
         },
         "branch_distances": get_branch_distances(),
+        "line_catalog": list(get_line_catalog()),
+        "line_scores": get_line_scores(),
     }
 
 
