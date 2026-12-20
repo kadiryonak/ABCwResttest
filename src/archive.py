@@ -3,7 +3,7 @@
 import json
 from copy import deepcopy
 
-from .targets import branch_targets, covered_branch_targets
+from .targets import STATUS, SERVER_ERROR, branch_targets, covered_branch_targets
 
 
 class TestArchive:
@@ -12,6 +12,7 @@ class TestArchive:
         self._targets = set()
         self.observed_branch_ids = set()
         self.branch_sources = {}
+        self.status_codes = {}   # "METHOD /path" -> exact status codes observed
         self._tests = {}
 
     @property
@@ -30,6 +31,23 @@ class TestArchive:
     @property
     def uncovered_targets(self):
         return self.targets - self.covered_targets
+
+    def add_targets(self, targets):
+        """Declare targets known before any test covers them."""
+        self._targets.update(targets)
+
+    def record_status(self, operation, code):
+        self.status_codes.setdefault(operation, set()).add(int(code))
+
+    @property
+    def server_errors(self):
+        """Operations that answered with 5xx: likely faults (the HTTP oracle)."""
+        return {
+            target.name: sorted(code for code in self.status_codes.get(target.name, ())
+                                if code >= 500)
+            for target in self.covered_targets
+            if target.kind == STATUS and target.outcome == SERVER_ERROR
+        }
 
     def targets_of_kind(self, kind):
         return {target for target in self._targets if target.kind == kind}

@@ -1,8 +1,22 @@
 import unittest
 
+from unittest.mock import patch
+
 from src.archive import TestArchive
+from src.openapi_reader import parse_operations
+from src.sampler import execute_candidate
 from src.targets import (BRANCH, LINE, STATUS, Target, branch_target, branch_targets,
-                         covered_branch_targets, sort_key)
+                         covered_branch_targets, documented_status_targets, sort_key,
+                         status_class, status_target)
+
+
+class FakeResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.headers = {"x-resttest-telemetry": '{"branch_catalog": [], "branch_distances": {}}'}
+
+    def json(self):
+        return {"detail": "boom"} if self.status_code >= 500 else {"id": 1}
 
 
 class TargetTests(unittest.TestCase):
@@ -33,6 +47,44 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(archive.targets_of_kind(STATUS), {ok})
         self.assertEqual(archive.uncovered_targets,
                          {line_4, branch_target("f:eq:1", False)})
+        self.assertEqual(archive.compact_suite(), [candidate])
+
+
+
+class StatusTargetTests(unittest.TestCase):
+    def test_status_class(self):
+        self.assertEqual([status_class(code) for code in (200, 201, 302, "404", 503, "2XX")],
+                         ["2xx", "2xx", "3xx", "4xx", "5xx", "2xx"])
+        self.assertIsNone(status_class("default"))
+        self.assertIsNone(status_class(101))
+
+    def test_documented_statuses_become_known_targets(self):
+        document = {"paths": {"/items/{id}": {"get": {
+            "parameters": [{"name": "id", "in": "path", "schema": {"type": "integer"}}],
+            "responses": {"200": {"description": "ok"}, "301": {"description": "moved"},
+                          "404": {"description": "missing"}, "default": {"description": "x"}},
+        }}}}
+        self.assertEqual(documented_status_targets(parse_operations(document)), {
+            Target(STATUS, "GET /items/{id}", "2xx"),
+            Target(STATUS, "GET /items/{id}", "3xx"),
+            Target(STATUS, "GET /items/{id}", "4xx"),
+        })
+
+    def test_observed_status_covers_its_class_and_reports_server_errors(self):
+        archive = TestArchive()
+        archive.add_targets({status_target("POST", "/items", 201)})
+        candidate = [{"method": "POST", "path": "/items", "params": {}},
+                     {"method": "GET", "path": "/items/{id}", "params": {},
+                      "path_params": {"id": 1}}]
+        with patch("src.sampler.requests.request",
+                   side_effect=[FakeResponse(201), FakeResponse(503)]):
+            _, payload = execute_candidate(candidate, "http://sut", archive)
+
+        self.assertEqual(payload["action_statuses"], [201, 503])
+        self.assertEqual(archive.uncovered_targets, set())
+        self.assertEqual(archive.targets_of_kind(STATUS), {
+            Target(STATUS, "POST /items", "2xx"), Target(STATUS, "GET /items/{id}", "5xx")})
+        self.assertEqual(archive.server_errors, {"GET /items/{id}": [503]})
         self.assertEqual(archive.compact_suite(), [candidate])
 
 

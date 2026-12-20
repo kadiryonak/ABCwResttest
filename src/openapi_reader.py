@@ -53,6 +53,7 @@ def parse_operations(document):
                     }
                 elif body.get("required"):
                     raise ValueError(f"Unsupported request body media type for {method} {path}")
+            operation["documented_statuses"] = sorted(map(str, details.get("responses", {})))
             response_schemas = {}
             for status, response in details.get("responses", {}).items():
                 if not str(status).startswith("2"):

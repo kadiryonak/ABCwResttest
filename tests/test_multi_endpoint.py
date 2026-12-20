@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from src.sut.api import calculate_endpoint, transform_endpoint
 from tests.asgi_client import request_through_asgi
-from src.targets import BRANCH, LINE, branch_target
+from src.targets import BRANCH, LINE, STATUS, branch_target
 
 
 class MultiEndpointTests(unittest.TestCase):
@@ -51,7 +51,16 @@ class MultiEndpointTests(unittest.TestCase):
         self.assertGreater(archive.evaluations, 0)
         self.assertEqual(len(archive.targets_of_kind(BRANCH)), 98)
         self.assertEqual(len(archive.targets_of_kind(LINE)), 89)
-        self.assertEqual(archive.uncovered_targets, set())
+        self.assertEqual(len(archive.targets_of_kind(STATUS)), 19)
+        # Every branch and line is covered. The documented 422 answers are not:
+        # the sampler only produces schema-valid inputs (no negative testing).
+        self.assertEqual(
+            {str(target) for target in archive.uncovered_targets},
+            {f"status:{operation}=4xx" for operation in (
+                "GET /calculate", "GET /transform", "POST /checkout", "POST /orders",
+                "POST /process/{item_id}", "POST /resources", "POST /shipments")},
+        )
+        self.assertEqual(archive.server_errors, {})
         self.assertEqual(
             {operation["path"] for operation in run["operations"]},
             {"/calculate", "/transform", "/process/{item_id}",

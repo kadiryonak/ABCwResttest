@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from .budget import RequestCounter
 from .candidates import random_sampling
-from .targets import covered_line_targets, line_targets
+from .targets import covered_line_targets, line_targets, operation_name, status_target
 
 
 def _send_request(request_counter=None, **kwargs):
@@ -110,6 +110,7 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     sources = {}
     line_catalog = []
     line_scores = {}
+    statuses = []
     for original in candidate:
         action = _resolve_references(original, results)
         response = _send_request(request_counter, **_request_kwargs(action, base_url))
@@ -118,6 +119,7 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
             response.raise_for_status()
             raise ValueError(f"No branch telemetry from {action['method']} {action['path']}")
         results.append(payload)
+        statuses.append(response.status_code)
         prerequisites.update({
             branch_id: [tuple(guard) for guard in guards]
             for branch_id, guards in telemetry.get("branch_prerequisites", {}).items()
@@ -148,11 +150,18 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
         "line_catalog": tuple(line_catalog),
         "line_scores": line_scores,
         "action_results": results,
+        "action_statuses": statuses,
     }
     if archive is not None:
+        covered_statuses = set()
+        for action, code in zip(candidate, statuses):
+            target = status_target(action["method"], action["path"], code)
+            if target.outcome is not None:
+                covered_statuses.add(target)
+                archive.record_status(operation_name(action["method"], action["path"]), code)
         archive.record(candidate, distances, catalog, branch_sources=sources,
                        known_targets=line_targets(line_catalog),
-                       covered_targets=covered_line_targets(line_scores))
+                       covered_targets=covered_line_targets(line_scores) | covered_statuses)
 
     return response, combined
 

@@ -18,7 +18,7 @@ from .openapi_reader import load_operations
 from .sampler import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
 from .sequences import infer_dependencies, mutate_sequence, sample_sequence
-from .targets import BRANCH, sort_key
+from .targets import BRANCH, documented_status_targets, sort_key
 
 
 STRATEGIES = {"abc": ABC, "random": RandomSearch}
@@ -73,6 +73,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         (operation["method"], operation["path"]): operation for operation in operations
     }
     dependencies = infer_dependencies(operations)
+    archive.add_targets(documented_status_targets(operations))
 
     # Call every operation once so each branch is linked to its operation.
     discovery_exhausted = False

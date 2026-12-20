@@ -49,5 +49,6 @@ for kind in TARGET_KINDS:
 print("Uncovered targets:", [
     str(target) for target in sorted(archive.uncovered_targets, key=sort_key)
 ])
+print("Server errors (5xx, possible faults):", archive.server_errors or "none")
 print("Test suite:")
 print(json.dumps(archive.compact_suite(), indent=4))

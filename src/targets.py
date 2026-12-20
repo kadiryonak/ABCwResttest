@@ -8,8 +8,9 @@ A target is a ``(kind, name, outcome)`` triple:
 * ``status``: ``name`` is ``"METHOD /path"`` and ``outcome`` is a status class
   such as ``"2xx"``.
 
-Branch and line targets are measured; status targets are declared so that the
-archive, the reports and the search can treat every kind the same way.
+Status targets are covered when an action of the operation returns a code of
+that class. The classes documented in OpenAPI are known from the start; any
+other class (typically an undocumented 5xx) becomes a target when observed.
 """
 
 from typing import NamedTuple
@@ -68,6 +69,36 @@ def line_targets(line_ids):
 def covered_line_targets(line_scores):
     """Lines that completed (score 1); interrupted lines (0.5) stay uncovered."""
     return {line_target(line_id) for line_id, score in line_scores.items() if score >= 1}
+
+
+STATUS_CLASSES = ("2xx", "3xx", "4xx", "5xx")
+SERVER_ERROR = "5xx"
+
+
+def operation_name(method, path):
+    return f"{method.upper()} {path}"
+
+
+def status_class(code):
+    """``"2xx"`` for 200-299 and so on; ``None`` outside 200-599."""
+    text = str(code).strip().lower()
+    if len(text) == 3 and text[0] in "2345" and all(c.isdigit() or c == "x" for c in text[1:]):
+        return f"{text[0]}xx"
+    return None
+
+
+def status_target(method, path, code):
+    return Target(STATUS, operation_name(method, path), status_class(code))
+
+
+def documented_status_targets(operations):
+    """Status classes each operation documents in OpenAPI (``default`` ignored)."""
+    return {
+        Target(STATUS, operation_name(operation["method"], operation["path"]), cls)
+        for operation in operations
+        for cls in map(status_class, operation.get("documented_statuses", ()))
+        if cls is not None
+    }
 
 
 def sort_key(target):
