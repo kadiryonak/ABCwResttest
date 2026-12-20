@@ -5,7 +5,9 @@ from urllib.parse import quote
 
 from .budget import RequestCounter
 from .candidates import random_sampling
-from .targets import covered_line_targets, line_targets, operation_name, status_target
+from .heuristics import branch_heuristic, target_heuristics
+from .targets import (STATUS, covered_line_targets, line_targets, operation_name,
+                      status_target)
 
 
 def _send_request(request_counter=None, **kwargs):
@@ -122,6 +124,7 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     sources = {}
     line_catalog = []
     line_scores = {}
+    line_sources = {}
     statuses = []
     stopped_at = None
     stopped_reason = None
@@ -168,6 +171,7 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
                             if line_id not in line_catalog)
         for line_id, score in telemetry["line_scores"].items():
             line_scores[line_id] = max(score, line_scores.get(line_id, 0))
+            line_sources.setdefault(line_id, (original["method"], original["path"]))
 
     combined = {
         "result": (results[-1].get("result") if isinstance(results[-1], dict)
@@ -182,6 +186,9 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
         "stopped_at": stopped_at,
         "stopped_reason": stopped_reason,
     }
+    status_targets = archive.targets_of_kind(STATUS) if archive is not None else ()
+    combined["heuristics"] = target_heuristics(candidate, combined, status_targets)
+    combined["improved"] = set()
     if archive is not None:
         covered_statuses = set()
         for action, code in zip(candidate, statuses):
@@ -189,9 +196,11 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
             if target.outcome is not None:
                 covered_statuses.add(target)
                 archive.record_status(operation_name(action["method"], action["path"]), code)
-        archive.record(candidate, distances, catalog, branch_sources=sources,
-                       known_targets=line_targets(line_catalog),
-                       covered_targets=covered_line_targets(line_scores) | covered_statuses)
+        combined["improved"] = archive.record(
+            candidate, distances, catalog, branch_sources=sources,
+            known_targets=line_targets(line_catalog),
+            covered_targets=covered_line_targets(line_scores) | covered_statuses,
+            heuristics=combined["heuristics"], line_sources=line_sources)
 
     return response, combined
 
@@ -200,38 +209,10 @@ def fitness_function(candidate, base_url, target_branch_id, target_outcome,
                      archive=None, reset_path=None, request_counter=None, auth=None):
     response, payload = execute_candidate(candidate, base_url, archive, reset_path,
                                           request_counter, auth)
+    fitness, distance, stage = branch_heuristic(
+        payload["branch_distances"], payload["branch_prerequisites"],
+        target_branch_id, target_outcome)
     distances = payload["branch_distances"]
-    prerequisites = payload["branch_prerequisites"].get(target_branch_id, [])
-    outcome_key = "true" if target_outcome else "false"
-
-    if target_branch_id in distances:
-        distance = distances[target_branch_id][outcome_key]
-        fitness = 1 / (1 + distance)
-        if prerequisites:
-            fitness = 0.5 + 0.5 * fitness
-        stage = "target"
-    else:
-        # Score the first enclosing guard that prevents reaching the target.
-        guard = next(
-            (
-                (guard_id, guard_outcome)
-                for guard_id, guard_outcome in prerequisites
-                if guard_id in distances
-                and distances[guard_id]["true" if guard_outcome else "false"] > 0
-            ),
-            None,
-        )
-        if guard is None:
-            # An earlier exception can skip a later condition without an
-            # enclosing guard. No distance was measured for this candidate.
-            distance = None
-            fitness = 0.0
-            stage = "unreached"
-        else:
-            guard_id, guard_outcome = guard
-            distance = distances[guard_id]["true" if guard_outcome else "false"]
-            fitness = 0.5 / (1 + distance)
-            stage = f"guard {guard_id}={guard_outcome}"
 
     # Mesafe sıfırsa seçilen dal çalıştı.
     target_covered = target_branch_id in distances and distance == 0

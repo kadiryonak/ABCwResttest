@@ -1,9 +1,29 @@
-"""Keep evaluated tests and the targets they cover."""
+"""Keep evaluated tests, the targets they cover and the best test per target.
+
+Per-target archive (plan step C1, after EvoMaster MIO and DABC-HS): for every
+target the archive keeps the best heuristic value ``h`` reached so far and the
+test that reached it. Among tests with the same ``h`` the shorter one (fewer
+HTTP actions) wins, so a covered target keeps its shortest covering test.
+"""
 
 import json
 from copy import deepcopy
+from typing import NamedTuple
 
 from .targets import STATUS, SERVER_ERROR, branch_targets, covered_branch_targets
+
+
+class TargetBest(NamedTuple):
+    h: float
+    length: int      # HTTP actions of the test
+    key: str         # the test, see TestArchive._tests
+
+
+def improves(h, length, best):
+    """Does a test with ``h`` and ``length`` beat the archived ``best``?"""
+    if best is None:
+        return h > 0
+    return h > best.h or (h == best.h and h > 0 and length < best.length)
 
 
 class TestArchive:
@@ -13,7 +33,9 @@ class TestArchive:
         self.observed_branch_ids = set()
         self.branch_sources = {}
         self.status_codes = {}   # "METHOD /path" -> exact status codes observed
+        self.line_sources = {}   # line id -> (method, path) of the first action reaching it
         self._tests = {}
+        self._best = {}          # target -> TargetBest
 
     @property
     def targets(self):
@@ -49,17 +71,35 @@ class TestArchive:
             if target.kind == STATUS and target.outcome == SERVER_ERROR
         }
 
+    def heuristic(self, target):
+        """Best ``h`` of ``target`` so far (0 when no test came near it)."""
+        best = self._best.get(target)
+        return best.h if best else 0.0
+
+    def best_test(self, target):
+        """The test holding the best ``h`` of ``target`` (shortest if covered)."""
+        best = self._best.get(target)
+        return deepcopy(self._tests[best.key]["candidate"]) if best else None
+
+    def shortest_tests(self):
+        """``{covered target: its shortest covering test}``."""
+        return {target: self.best_test(target) for target, best in self._best.items()
+                if best.h >= 1}
+
     def targets_of_kind(self, kind):
         return {target for target in self._targets if target.kind == kind}
 
     def record(self, candidate, branch_distances, branch_catalog=None,
-               branch_sources=None, known_targets=(), covered_targets=()):
+               branch_sources=None, known_targets=(), covered_targets=(),
+               heuristics=None, line_sources=None):
         """Record every evaluation, merging repeated candidates.
 
         Branch targets are derived from ``branch_distances`` and
         ``branch_catalog``. Targets of other kinds are passed directly:
         ``known_targets`` extends the set of targets to cover and
         ``covered_targets`` lists the ones this candidate covered.
+        ``heuristics`` (``{target: h}``) updates the per-target archive.
+        Returns the targets whose archived best test this candidate became.
         """
         self.evaluations += 1
         self._targets.update(branch_targets(branch_distances))
@@ -81,6 +121,15 @@ class TestArchive:
         covered = self._tests[key]["covered"]
         covered.update(covered_branch_targets(branch_distances))
         covered.update(covered_targets)
+        for line_id, source in (line_sources or {}).items():
+            self.line_sources.setdefault(line_id, source)
+
+        improved = set()
+        for target, h in (heuristics or {}).items():
+            if improves(h, len(candidate), self._best.get(target)):
+                self._best[target] = TargetBest(h, len(candidate), key)
+                improved.add(target)
+        return improved
 
     def compact_suite(self):
         """Greedily select tests covering all targets reached so far."""
