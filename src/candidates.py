@@ -227,6 +227,9 @@ def _mutate_value(value, peer, schema, lower_bound, upper_bound):
     if kind == "boolean":
         return not value
     if kind == "string":
+        # A response reference or a negative (wrong type) value is not text.
+        if not isinstance(value, str):
+            return sample_value(schema, lower_bound, upper_bound)
         if _formatted_string(schema) is not None:
             # Editing one character would break the format; draw a new value.
             return sample_value(schema, lower_bound, upper_bound)
@@ -235,6 +238,8 @@ def _mutate_value(value, peer, schema, lower_bound, upper_bound):
             return value[:position] + random.choice(ALPHABET) + value[position + 1:]
         return sample_value(schema, lower_bound, upper_bound)
     if kind == "array":
+        if not isinstance(value, list):
+            return sample_value(schema, lower_bound, upper_bound)
         result = list(value)
         minimum = schema.get("minItems", 0)
         maximum = schema.get("maxItems", max(minimum, 3))
@@ -257,6 +262,8 @@ def _mutate_value(value, peer, schema, lower_bound, upper_bound):
                                           lower_bound, upper_bound)
         return result
     if kind == "object":
+        if not isinstance(value, dict) or set(value) == {"$response"}:
+            return sample_value(schema, lower_bound, upper_bound)
         result = dict(value)
         properties = schema.get("properties", {})
         if not properties:

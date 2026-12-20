@@ -154,6 +154,16 @@ class NegativeTestingTests(unittest.TestCase):
         self.assertEqual(payload["branch_distances"], {})
         self.assertEqual(apply_negative_testing(candidate, self.by_source, rate=0), candidate)
 
+    def test_value_mutation_tolerates_references_and_wrong_types(self):
+        from src.candidates import _mutate_value
+        reference = response_reference(0, ("result", "email"))
+        random.seed(11)
+        for schema in ({"type": "string"}, {"type": "array", "items": {"type": "integer"}},
+                       {"type": "object", "properties": {"a": {"type": "string"}}}):
+            for value in (reference, 7, None):
+                mutated = _mutate_value(value, None, schema, 0, 100)
+                self.assertNotEqual(mutated, reference)
+
     def test_chain_stops_when_a_failed_producer_breaks_a_reference(self):
         chain = [{"method": "POST", "path": "/orders", "params": {}, "json": {}},
                  {"method": "GET", "path": "/orders/{order_id}", "params": {},
