@@ -4,9 +4,9 @@ import os
 
 from .archive import TestArchive
 from .candidates import mutate_candidate
-from .dependency_validation import compare_dependency
+from .dependency_validation import probe_inferred_dependencies
 from .openapi_reader import load_operations
-from .sampler import execute_candidate, random_sampling, fitness_function
+from .sampler import RequestCounter, execute_candidate, random_sampling, fitness_function
 from .search import ABC
 from .sequences import infer_dependencies, mutate_sequence, reset_path_for, sample_sequence
 
@@ -15,10 +15,11 @@ random.seed(42)
 
 BASE_URL = os.environ.get("RESTTEST_BASE_URL", "http://127.0.0.1:8000")
 archive = TestArchive()
+http_counter = RequestCounter()
 
 
 # OpenAPI'den operasyonları öğren.
-operations = load_operations(BASE_URL)
+operations = load_operations(BASE_URL, http_counter)
 
 
 # Her operasyonu bir kez çağırarak dal kimliklerini operasyonla eşleştir.
@@ -28,29 +29,24 @@ operations_by_source = {
 dependencies = infer_dependencies(operations)
 for operation in operations:
     candidate = random_sampling([operation])
-    execute_candidate(candidate, BASE_URL, archive, reset_path_for(operation))
+    execute_candidate(candidate, BASE_URL, archive, reset_path_for(operation),
+                      http_counter)
 
 # Observe schema links without changing the ABC random stream or archive budget.
 probe_random_state = random.getstate()
-dependency_evidence = []
 try:
-    for links in dependencies.values():
-        for link in links:
-            dependency_evidence.append(
-                compare_dependency(link, operations_by_source, BASE_URL)
-            )
+    dependency_reports = probe_inferred_dependencies(
+        operations_by_source, dependencies, BASE_URL, http_counter
+    )
 finally:
     random.setstate(probe_random_state)
 
 print("Dependency comparisons:")
-for evidence in dependency_evidence:
-    link = evidence.link
-    print(f"{link.producer} {link.response_path} -> {link.consumer} "
-          f"{link.input_location} {link.input_path}: "
-          f"standalone={evidence.standalone_status}, "
-          f"linked={evidence.linked_status}, "
-          f"new consumer targets={sorted(evidence.gained_targets)}, "
-          f"error={evidence.error}")
+for report in dependency_reports:
+    print(f"{report.consumer}: producers={report.producer_sources}, "
+          f"cases={len(report.evidence.cases) if report.evidence else 0}, "
+          f"joint targets={sorted(report.evidence.exclusive_joint_targets) if report.evidence else []}, "
+          f"HTTP requests={report.http_requests}, reason={report.reason}")
 
 attempted_targets = set()
 while True:
@@ -75,7 +71,8 @@ while True:
     # Her ABC çalışması yalnızca seçilen dala yaklaşır.
     def evaluate(candidate):
         return fitness_function(
-            candidate, BASE_URL, branch_id, outcome, archive, reset_path
+            candidate, BASE_URL, branch_id, outcome, archive, reset_path,
+            http_counter
         )
 
     def mutate(candidate, peer):
@@ -100,6 +97,9 @@ while True:
 
 print("\nFinal Result:")
 print("Evaluations:", archive.evaluations)
+print("HTTP requests (including OpenAPI, resets and probes):", http_counter.sent)
+print("Dependency probe HTTP requests:",
+      sum(report.http_requests for report in dependency_reports))
 print("Covered branches:", f"{len(archive.covered_targets)}/{len(archive.targets)}")
 print("Uncovered branches:", sorted(
     f"{branch_id}={outcome}"

@@ -64,7 +64,9 @@ def parse_operations(document):
     return operations
 
 
-def load_operations(base_url):
+def load_operations(base_url, request_counter=None):
+    if request_counter is not None:
+        request_counter.sent += 1
     response = requests.get(base_url + "/openapi.json", timeout=5)
     response.raise_for_status()
     return parse_operations(response.json())

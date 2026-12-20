@@ -39,8 +39,13 @@ class MultiEndpointTests(unittest.TestCase):
             random.setstate(random_state)
 
         archive = run["archive"]
-        self.assertEqual(len(run["dependency_evidence"]), 5)
-        self.assertTrue(any(item.observed_effect for item in run["dependency_evidence"]))
+        self.assertEqual(len(run["dependency_reports"]), 4)
+        self.assertTrue(all(item.evidence is not None
+                            for item in run["dependency_reports"]))
+        self.assertTrue(any(item.evidence.exclusive_joint_targets
+                            for item in run["dependency_reports"]))
+        self.assertGreater(run["http_counter"].sent,
+                           run["archive"].evaluations)
         self.assertGreater(archive.evaluations, 0)
         self.assertEqual(len(archive.targets), 94)
         self.assertEqual(archive.uncovered_targets, set())

@@ -3,12 +3,13 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import product
+from math import ceil, floor
 
 import requests
 
 from .candidates import random_sampling
-from .sampler import execute_candidate
-from .sequences import (Dependency, _get_input, _set_input, bind_sequence,
+from .sampler import RequestCounter, execute_candidate
+from .sequences import (Dependency, _get_input, _input_fields, _set_input, bind_sequence,
                         reset_path_for, response_reference, validate_sequence)
 
 
@@ -39,6 +40,7 @@ class BindingCase:
     covered: frozenset[tuple[str, bool]]
     result: object
     error: str | None = None
+    http_requests: int = 0
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,10 @@ class DependencyGroupEvidence:
     links: tuple[Dependency, ...]
     cases: tuple[BindingCase, ...]
     reset_path: str
+
+    @property
+    def http_requests(self):
+        return sum(case.http_requests for case in self.cases)
 
     @property
     def exclusive_joint_targets(self):
@@ -64,8 +70,121 @@ class DependencyGroupEvidence:
         return frozenset(set.intersection(*per_trial)) if per_trial else frozenset()
 
 
+@dataclass(frozen=True)
+class DependencyProbeReport:
+    consumer: tuple[str, str]
+    producer_sources: tuple[tuple[str, str], ...]
+    evidence: DependencyGroupEvidence | None
+    reason: str | None = None
+
+    @property
+    def http_requests(self):
+        return self.evidence.http_requests if self.evidence else 0
+
+
+def _producer_prefix(links, operations_by_source, dependencies):
+    """Build a topological prefix, including prerequisites of producers."""
+    order = []
+    visiting = set()
+    visited = set()
+
+    def visit(source):
+        if source in visiting:
+            raise ValueError("Cyclic producer dependencies")
+        if source in visited:
+            return
+        visiting.add(source)
+        for upstream in dependencies.get(source, []):
+            visit(upstream.producer)
+        visiting.remove(source)
+        visited.add(source)
+        order.append(source)
+
+    for link in links:
+        visit(link.producer)
+    prefix = []
+    positions = {}
+    for source in order:
+        action = random_sampling([operations_by_source[source]])[0]
+        used_fields = set()
+        for upstream in dependencies.get(source, []):
+            field = (upstream.input_location, upstream.input_path)
+            if upstream.producer in positions and field not in used_fields:
+                _set_input(action, upstream,
+                           response_reference(positions[upstream.producer],
+                                              upstream.response_path))
+                used_fields.add(field)
+        positions[source] = len(prefix)
+        prefix.append(action)
+    validate_sequence(prefix)
+    return prefix, tuple(order)
+
+
+def _control_actions(links, operation, count):
+    schemas = {(location, path): schema
+               for location, path, schema in _input_fields(operation)}
+    actions = []
+    for trial in range(count):
+        action = random_sampling([operation])[0]
+        for link in links:
+            schema = schemas[(link.input_location, link.input_path)]
+            kind = schema.get("type")
+            simple_numeric = not any(key in schema for key in (
+                "const", "enum", "multipleOf", "exclusiveMinimum",
+                "exclusiveMaximum", "oneOf", "anyOf", "allOf",
+            ))
+            if kind == "integer" and simple_numeric:
+                low = ceil(schema.get("minimum", 0))
+                high = floor(schema.get("maximum", 100))
+                preferred = low if trial == 0 else min(high, low + 9)
+                _set_input(action, link, preferred)
+            elif kind == "number" and simple_numeric:
+                low = schema.get("minimum", 0.0)
+                high = schema.get("maximum", 100.0)
+                _set_input(action, link,
+                           float(low if trial == 0 else min(high, low + 9.0)))
+            else:
+                # The schema sampler handles constrained numbers and other types.
+                if _get_input(action, link) is None:
+                    raise ValueError("Missing sampled control field")
+        actions.append(action)
+    return actions
+
+
+def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
+                                request_counter=None, trials=2,
+                                max_bindings=4):
+    """Run controlled groups for every inferred consumer when a reset exists."""
+    reports = []
+    for consumer, links in sorted(dependencies.items()):
+        links = tuple(links)
+        reset_path = next((reset_path_for(operations_by_source[source])
+                           for source in (consumer, *(link.producer for link in links))
+                           if reset_path_for(operations_by_source[source])), None)
+        if not reset_path:
+            reports.append(DependencyProbeReport(consumer, (), None,
+                                                 "No configured reset path"))
+            continue
+        if len(links) > max_bindings:
+            reports.append(DependencyProbeReport(consumer, (), None,
+                                                 "Too many binding combinations"))
+            continue
+        try:
+            prefix, sources = _producer_prefix(links, operations_by_source,
+                                               dependencies)
+            controls = _control_actions(links, operations_by_source[consumer],
+                                        trials)
+            evidence = compare_binding_group(links, prefix, controls, base_url,
+                                             reset_path, request_counter)
+            reports.append(DependencyProbeReport(consumer, sources, evidence))
+        except (KeyError, TypeError, ValueError) as exc:
+            reports.append(DependencyProbeReport(consumer, (), None,
+                                                 f"{type(exc).__name__}: {exc}"))
+    return reports
+
+
 def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
-                          reset_path):
+                          reset_path, request_counter=None):
     """Repeat a full binding factorial with the same producer prefix per case.
 
     Each consumer action supplies literal control values for the tested fields.
@@ -104,6 +223,7 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
             if isinstance(value, dict) and set(value) == {"$response"}:
                 raise ValueError("Consumer controls must use literal values")
 
+    counter = request_counter if request_counter is not None else RequestCounter()
     cases = []
     for trial, consumer in enumerate(consumer_actions):
         for bindings in product((False, True), repeat=len(links)):
@@ -115,18 +235,21 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
                                response_reference(index, link.response_path))
             candidate.append(target)
             validate_sequence(candidate)
+            before = counter.sent
             try:
                 response, payload = execute_candidate(candidate, base_url,
-                                                      reset_path=reset_path)
+                                                      reset_path=reset_path,
+                                                      request_counter=counter)
                 cases.append(BindingCase(
                     trial=trial, bindings=bindings, status=response.status_code,
                     covered=_covered(payload["action_results"][-1]),
-                    result=payload["result"],
+                    result=payload["result"], http_requests=counter.sent - before,
                 ))
             except (KeyError, IndexError, TypeError, ValueError,
                     requests.RequestException) as exc:
                 cases.append(BindingCase(trial, bindings, None, frozenset(), None,
-                                         f"{type(exc).__name__}: {exc}"))
+                                         f"{type(exc).__name__}: {exc}",
+                                         counter.sent - before))
     return DependencyGroupEvidence(links, tuple(cases), reset_path)
 
 

@@ -5,10 +5,14 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
+import requests
+
 from scripts.dependency_probe import main as dependency_probe_main
 from src.api import app
-from src.dependency_validation import compare_binding_group, compare_dependency
+from src.dependency_validation import (compare_binding_group, compare_dependency,
+                                       probe_inferred_dependencies)
 from src.openapi_reader import parse_operations
+from src.sampler import RequestCounter, execute_candidate
 from src.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
 
@@ -114,6 +118,8 @@ class DependencyValidationTests(unittest.TestCase):
         self.assertEqual(len(evidence.cases), 8)
         self.assertEqual(sum(url.endswith("/__reset") for _, url in calls), 8)
         self.assertEqual(len(calls), 32)
+        self.assertEqual(evidence.http_requests, 32)
+        self.assertTrue(all(case.http_requests == 4 for case in evidence.cases))
         self.assertTrue(all(case.status == 200 and case.error is None
                             for case in evidence.cases))
         for trial in (0, 1):
@@ -141,14 +147,63 @@ class DependencyValidationTests(unittest.TestCase):
 
     def test_live_probe_entrypoint_reports_joint_target_through_asgi(self):
         output = io.StringIO()
-        with (patch("scripts.dependency_probe.load_operations",
-                    return_value=list(self.by_source.values())),
+        with (patch("src.openapi_reader.requests.get",
+                    side_effect=lambda url, timeout:
+                    request_through_asgi("GET", url, timeout=timeout)),
               patch("src.sampler.requests.request",
                     side_effect=request_through_asgi),
               redirect_stdout(output)):
             dependency_probe_main()
         self.assertIn("checkout_order:eq:2", output.getvalue())
         self.assertIn("bindings=(True, True)", output.getvalue())
+        self.assertIn("Total HTTP requests including OpenAPI: 73", output.getvalue())
+
+    def test_every_inferred_group_is_probed_and_requests_are_counted(self):
+        counter = RequestCounter()
+        with patch("src.sampler.requests.request",
+                   side_effect=request_through_asgi):
+            reports = probe_inferred_dependencies(self.by_source, self.links,
+                                                  BASE_URL, counter)
+        self.assertEqual({report.consumer for report in reports}, set(self.links))
+        self.assertTrue(all(report.reason is None for report in reports))
+        self.assertEqual({report.consumer: report.http_requests for report in reports}, {
+            ("GET", "/orders/{order_id}"): 16,
+            ("GET", "/resources/{resource_id}"): 12,
+            ("POST", "/checkout"): 32,
+            ("POST", "/orders"): 12,
+        })
+        self.assertEqual(counter.sent, 72)
+        checkout = next(report for report in reports
+                        if report.consumer == ("POST", "/checkout"))
+        self.assertEqual(checkout.producer_sources,
+                         (("GET", "/catalog"), ("POST", "/orders")))
+        self.assertIn(("checkout_order:eq:2", True),
+                      checkout.evidence.exclusive_joint_targets)
+
+    def test_group_without_reset_is_skipped_without_requests(self):
+        source = ("POST", "/submit")
+        operations = {source: {**self.by_source[("POST", "/orders")],
+                               "path": "/submit"},
+                      ("GET", "/catalog"): self.by_source[("GET", "/catalog")]}
+        link = Dependency(("GET", "/catalog"), ("result", "product_id"),
+                          source, "json", ("product_id",))
+        counter = RequestCounter()
+        reports = probe_inferred_dependencies(operations, {source: [link]},
+                                              BASE_URL, counter)
+        self.assertEqual(reports[0].reason, "No configured reset path")
+        self.assertEqual(counter.sent, 0)
+
+    def test_request_counter_includes_failed_http_attempt(self):
+        counter = RequestCounter()
+        with patch("src.sampler.requests.request",
+                   side_effect=[request_through_asgi("POST", BASE_URL + "/__reset"),
+                                requests.ConnectionError("offline")]):
+            with self.assertRaises(requests.ConnectionError):
+                execute_candidate(
+                    [{"method": "GET", "path": "/catalog", "params": {}}],
+                    BASE_URL, reset_path="/__reset", request_counter=counter,
+                )
+        self.assertEqual(counter.sent, 2)
 
 
 if __name__ == "__main__":

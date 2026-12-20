@@ -1,7 +1,21 @@
 import requests
 from urllib.parse import quote
+from dataclasses import dataclass
 
 from .candidates import random_sampling
+
+
+@dataclass
+class RequestCounter:
+    """Count attempted HTTP requests, including resets and failed calls."""
+
+    sent: int = 0
+
+
+def _send_request(request_counter=None, **kwargs):
+    if request_counter is not None:
+        request_counter.sent += 1
+    return requests.request(**kwargs)
 
 
 def _wire_value(value):
@@ -53,12 +67,14 @@ def _request_kwargs(action, base_url):
     return kwargs
 
 
-def execute_candidate(candidate, base_url, archive=None, reset_path=None):
+def execute_candidate(candidate, base_url, archive=None, reset_path=None,
+                      request_counter=None):
     """Execute an HTTP sequence and combine branch feedback from all actions."""
     if not candidate:
         raise ValueError("A candidate must contain at least one HTTP action")
     if reset_path is not None:
-        reset_response = requests.request(
+        reset_response = _send_request(
+            request_counter,
             method="POST", url=base_url + reset_path, timeout=5
         )
         reset_response.raise_for_status()
@@ -70,7 +86,7 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None):
     sources = {}
     for original in candidate:
         action = _resolve_references(original, results)
-        response = requests.request(**_request_kwargs(action, base_url))
+        response = _send_request(request_counter, **_request_kwargs(action, base_url))
         payload = response.json()
         if not isinstance(payload, dict) or "branch_distances" not in payload:
             response.raise_for_status()
@@ -102,8 +118,9 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None):
 
 
 def fitness_function(candidate, base_url, target_branch_id, target_outcome,
-                     archive=None, reset_path=None):
-    response, payload = execute_candidate(candidate, base_url, archive, reset_path)
+                     archive=None, reset_path=None, request_counter=None):
+    response, payload = execute_candidate(candidate, base_url, archive, reset_path,
+                                          request_counter)
     distances = payload["branch_distances"]
     prerequisites = payload["branch_prerequisites"].get(target_branch_id, [])
     outcome_key = "true" if target_outcome else "false"
