@@ -7,7 +7,11 @@ the same role as an EvoMaster driver:
 * ``GET /__health``: readiness probe.
 * ``POST /__reset``: empties all tables and restores the seeded superuser, so
   every candidate starts from the same database state.
+* ``GET /__lines``: every measured line id of the ``app`` package.
 * ``ASGITelemetryMiddleware``: sends per-request telemetry in a response header.
+
+Line coverage needs no change to the application: ``monitor_packages("app")``
+is installed before ``app`` is imported (see src/instrumentation/packages.py).
 
 Usage: ``python driver.py <port>`` (PostgreSQL must already be running; see
 ``postgres.sh``).
@@ -40,6 +44,14 @@ for key, value in DEFAULT_SETTINGS.items():
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(REPOSITORY_ROOT))
 
+from src.instrumentation import (ASGITelemetryMiddleware, monitor_packages,  # noqa: E402
+                                 monitored_modules)
+
+# Must run before anything imports ``app``.
+ALREADY_IMPORTED = monitor_packages("app", root=BACKEND)
+if ALREADY_IMPORTED:
+    raise RuntimeError(f"Imported before monitoring started: {ALREADY_IMPORTED}")
+
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
@@ -48,7 +60,6 @@ from sqlmodel import Session  # noqa: E402
 
 from app.core.db import engine, init_db  # noqa: E402
 from app.main import app as application  # noqa: E402
-from src.instrumentation import ASGITelemetryMiddleware  # noqa: E402
 
 
 def migrate():
@@ -89,6 +100,11 @@ driver_routes = FastAPI()
 @driver_routes.get("/__health")
 def health():
     return {"status": "ok"}
+
+
+@driver_routes.get("/__lines")
+def lines():
+    return {"lines": sorted({line for ids in monitored_modules().values() for line in ids})}
 
 
 @driver_routes.post("/__reset")

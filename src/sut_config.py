@@ -44,6 +44,9 @@ class SutConfig:
     working_directory: str | None = None
     environment: dict = field(default_factory=dict)
     auth: dict | None = None   # login settings, see src/auth.py
+    # Optional GET endpoint listing every measured line id ({"lines": [...]}),
+    # so lines of functions never reached still count as uncovered targets.
+    line_catalog_path: str | None = None
 
     def reset_path_for(self, operation):
         """Return the reset endpoint to call before a candidate for ``operation``."""

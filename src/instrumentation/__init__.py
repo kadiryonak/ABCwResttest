@@ -8,6 +8,7 @@ from .adapters import (
     telemetry_snapshot,
 )
 from .lines import get_line_catalog, get_line_scores, reset_line_coverage
+from .packages import monitor_packages, monitored_modules
 from .ast_transform import instrument_branches, instrument_comparisons
 from .runtime import (
     get_branch_catalog,
@@ -29,6 +30,8 @@ __all__ = [
     "instrument_branches",
     "instrument_comparisons",
     "reset_branch_distances",
+    "monitor_packages",
+    "monitored_modules",
     "reset_line_coverage",
     "telemetry_snapshot",
 ]

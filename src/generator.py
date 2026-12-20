@@ -9,6 +9,8 @@ candidate is recorded in the archive, whatever the strategy.
 import random
 from dataclasses import dataclass, field
 
+import requests
+
 from .archive import TestArchive
 from .auth import authenticator_for
 from .baselines import RandomSearch
@@ -19,7 +21,7 @@ from .openapi_reader import load_operations
 from .sampler import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
 from .sequences import infer_dependencies, mutate_sequence, sample_sequence
-from .targets import BRANCH, documented_status_targets, sort_key
+from .targets import BRANCH, documented_status_targets, line_targets, sort_key
 
 
 STRATEGIES = {"abc": ABC, "random": RandomSearch}
@@ -42,6 +44,16 @@ class TracingArchive(TestArchive):
         if not self.trace or self.trace[-1][1] != len(covered):
             self.trace.append((self.counter.sent, len(covered)))
         return result
+
+
+def fetch_line_catalog(config, request_counter=None):
+    """Every line id the SUT measures (one HTTP request)."""
+    if request_counter is not None:
+        request_counter.ensure(1)
+        request_counter.record_attempt()
+    response = requests.get(config.base_url + config.line_catalog_path, timeout=10)
+    response.raise_for_status()
+    return response.json()["lines"]
 
 
 @dataclass
@@ -76,6 +88,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
     }
     dependencies = infer_dependencies(operations)
     archive.add_targets(documented_status_targets(operations))
+    if config.line_catalog_path:
+        archive.add_targets(line_targets(fetch_line_catalog(config, http_counter)))
 
     # Call every operation once so each branch is linked to its operation.
     discovery_exhausted = False

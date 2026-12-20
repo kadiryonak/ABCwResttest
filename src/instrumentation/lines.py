@@ -54,7 +54,10 @@ def get_line_scores():
 
 
 def statement_lines(definition):
-    """Lines starting a statement, ``except`` clause or ``case`` in a body."""
+    """Lines starting a statement, ``except`` clause or ``case`` in a body.
+
+    ``definition`` is a function definition or a whole ``ast.Module``.
+    """
     lines = set()
     raises = set()
     for statement in definition.body:
@@ -75,27 +78,44 @@ def _nested_code_objects(code):
             yield from _nested_code_objects(constant)
 
 
-def register_function_lines(function_name, code, lines, raise_lines):
-    """Monitor the statement ``lines`` of ``code`` and of the code nested in it.
+def register_unit(codes, lines, raise_lines, line_id, excluded=None):
+    """Monitor ``lines`` in ``codes``, which together form one catalog unit.
 
-    Returns the registered line ids, in line order. Only lines that really own
-    bytecode are kept, so every registered line can be observed.
+    A unit is a function with the code nested in it (lambdas, inner
+    functions, generator expressions). When any line of a unit runs, all its
+    line ids join the request's catalog. ``line_id`` names a line number and
+    ``excluded`` maps a code object to lines it must not report (its own
+    ``def`` header, which never raises a LINE event). Only lines that really
+    own bytecode are kept, so every registered line can be observed.
+
+    Returns the unit's line ids in line order.
     """
     if _monitoring is None:
         return ()
     _ensure_tool()
-    codes = list(_nested_code_objects(code))
-    executable = {line for each in codes for _, _, line in each.co_lines() if line}
-    kept = sorted(set(lines) & executable)
-    line_ids = {line: f"{function_name}:{line}" for line in kept}
+    excluded = excluded or {}
+    owned = {
+        code: {line for _, _, line in code.co_lines() if line in lines}
+        - excluded.get(code, set())
+        for code in codes
+    }
+    kept = sorted(set().union(*owned.values())) if owned else []
+    line_ids = {line: line_id(line) for line in kept}
     catalog = tuple(line_ids.values())
-    for each in codes:
-        own = {line for _, _, line in each.co_lines() if line in line_ids}
-        _line_ids[each] = {line: line_ids[line] for line in own}
-        _raise_lines[each] = set(raise_lines) & own
-        _code_catalogs[each] = catalog
-        _monitoring.set_local_events(_tool_id, each, _monitoring.events.LINE)
+    for code, own in owned.items():
+        if not own:
+            continue
+        _line_ids[code] = {line: line_ids[line] for line in own}
+        _raise_lines[code] = set(raise_lines) & own
+        _code_catalogs[code] = catalog
+        _monitoring.set_local_events(_tool_id, code, _monitoring.events.LINE)
     return catalog
+
+
+def register_function_lines(function_name, code, lines, raise_lines):
+    """Monitor a decorated function's statement ``lines`` (ids ``name:line``)."""
+    return register_unit(list(_nested_code_objects(code)), set(lines), raise_lines,
+                         lambda line: f"{function_name}:{line}")
 
 
 def _ensure_tool():
