@@ -1,12 +1,15 @@
 """Runtime observations for response-to-input dependency hypotheses."""
 
+import io
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
+from scripts.dependency_probe import main as dependency_probe_main
 from src.api import app
-from src.dependency_validation import compare_dependency
+from src.dependency_validation import compare_binding_group, compare_dependency
 from src.openapi_reader import parse_operations
-from src.sequences import Dependency, infer_dependencies
+from src.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
 
 
@@ -84,6 +87,68 @@ class DependencyValidationTests(unittest.TestCase):
         self.assertIsNone(evidence.linked_status)
         self.assertIn("KeyError", evidence.error)
         self.assertFalse(evidence.observed_effect)
+
+    def test_two_bindings_are_required_for_checkout_inner_true_branch(self):
+        links = sorted(self.links[("POST", "/checkout")],
+                       key=lambda link: link.input_path)
+        prefix = [
+            {"method": "GET", "path": "/catalog", "params": {}},
+            {"method": "POST", "path": "/orders", "params": {},
+             "json": {"product_id": response_reference(0, ("result", "product_id"))}},
+        ]
+        controls = [
+            {"method": "POST", "path": "/checkout", "params": {},
+             "json": {"order_id": value, "product_id": value}}
+            for value in (0, 9)
+        ]
+        calls = []
+
+        def send(**kwargs):
+            calls.append((kwargs["method"], kwargs["url"]))
+            return request_through_asgi(**kwargs)
+
+        with patch("src.sampler.requests.request", side_effect=send):
+            evidence = compare_binding_group(links, prefix, controls, BASE_URL,
+                                             reset_path="/__reset")
+
+        self.assertEqual(len(evidence.cases), 8)
+        self.assertEqual(sum(url.endswith("/__reset") for _, url in calls), 8)
+        self.assertEqual(len(calls), 32)
+        self.assertTrue(all(case.status == 200 and case.error is None
+                            for case in evidence.cases))
+        for trial in (0, 1):
+            cases = {case.bindings: case for case in evidence.cases
+                     if case.trial == trial}
+            self.assertFalse(cases[(False, False)].result["matched"])
+            self.assertFalse(cases[(False, True)].result["matched"])
+            self.assertFalse(cases[(True, False)].result["matched"])
+            self.assertTrue(cases[(True, True)].result["matched"])
+        self.assertIn(("checkout_order:eq:2", True),
+                      evidence.exclusive_joint_targets)
+
+    def test_controlled_group_requires_reset_and_matching_consumer(self):
+        links = self.links[("POST", "/checkout")]
+        prefix = [{"method": "GET", "path": "/catalog", "params": {}},
+                  {"method": "POST", "path": "/orders", "params": {},
+                   "json": {"product_id": 7}}]
+        consumer = [{"method": "POST", "path": "/checkout", "params": {},
+                     "json": {"product_id": 0, "order_id": 0}}]
+        with self.assertRaisesRegex(ValueError, "reset path"):
+            compare_binding_group(links, prefix, consumer, BASE_URL, None)
+        with self.assertRaisesRegex(ValueError, "same consumer"):
+            compare_binding_group(links + self.links[("POST", "/orders")],
+                                  prefix, consumer, BASE_URL, "/__reset")
+
+    def test_live_probe_entrypoint_reports_joint_target_through_asgi(self):
+        output = io.StringIO()
+        with (patch("scripts.dependency_probe.load_operations",
+                    return_value=list(self.by_source.values())),
+              patch("src.sampler.requests.request",
+                    side_effect=request_through_asgi),
+              redirect_stdout(output)):
+            dependency_probe_main()
+        self.assertIn("checkout_order:eq:2", output.getvalue())
+        self.assertIn("bindings=(True, True)", output.getvalue())
 
 
 if __name__ == "__main__":
