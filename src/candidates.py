@@ -1,0 +1,275 @@
+"""Generate and mutate HTTP calls using OpenAPI input schemas."""
+
+import random
+import string
+import math
+from copy import deepcopy
+
+
+LOCATIONS = {"query": "params", "path": "path_params", "header": "headers", "cookie": "cookies"}
+ALPHABET = string.ascii_letters + string.digits
+
+
+def _kind(schema):
+    kind = schema.get("type")
+    if isinstance(kind, list):
+        kind = random.choice([item for item in kind if item != "null"] or ["null"])
+    if kind is None:
+        if "properties" in schema:
+            return "object"
+        if "items" in schema:
+            return "array"
+    return kind
+
+
+def _bounds(schema, kind, lower_bound, upper_bound):
+    width = upper_bound - lower_bound
+    low = schema.get("minimum", lower_bound)
+    high = schema.get("maximum", upper_bound)
+    if "minimum" in schema and "maximum" not in schema:
+        high = max(high, low + width)
+    if "maximum" in schema and "minimum" not in schema:
+        low = min(low, high - width)
+    if "exclusiveMinimum" in schema and schema["exclusiveMinimum"] is not False:
+        boundary = low if schema["exclusiveMinimum"] is True else schema["exclusiveMinimum"]
+        if "minimum" not in schema:
+            low = max(low, boundary)
+            if "maximum" not in schema:
+                high = max(high, boundary + width)
+    if "exclusiveMaximum" in schema and schema["exclusiveMaximum"] is not False:
+        boundary = high if schema["exclusiveMaximum"] is True else schema["exclusiveMaximum"]
+        if "maximum" not in schema:
+            high = min(high, boundary)
+            if "minimum" not in schema:
+                low = min(low, boundary - width)
+    if kind == "integer":
+        low = math.ceil(low)
+        high = math.floor(high)
+        if "exclusiveMinimum" in schema and schema["exclusiveMinimum"] is not False:
+            exclusive = low if schema["exclusiveMinimum"] is True else schema["exclusiveMinimum"]
+            low = max(low, math.floor(exclusive) + 1)
+        if "exclusiveMaximum" in schema and schema["exclusiveMaximum"] is not False:
+            exclusive = high if schema["exclusiveMaximum"] is True else schema["exclusiveMaximum"]
+            high = min(high, math.ceil(exclusive) - 1)
+    else:
+        low, high = float(low), float(high)
+        if "exclusiveMinimum" in schema and schema["exclusiveMinimum"] is not False:
+            exclusive = low if schema["exclusiveMinimum"] is True else float(schema["exclusiveMinimum"])
+            low = max(low, math.nextafter(exclusive, math.inf))
+        if "exclusiveMaximum" in schema and schema["exclusiveMaximum"] is not False:
+            exclusive = high if schema["exclusiveMaximum"] is True else float(schema["exclusiveMaximum"])
+            high = min(high, math.nextafter(exclusive, -math.inf))
+    if low > high:
+        raise ValueError(f"Empty numeric range in schema: {schema}")
+    return low, high
+
+
+def _multiple_range(low, high, step):
+    first = math.ceil(low / step)
+    last = math.floor(high / step)
+    if first > last:
+        raise ValueError(f"No multipleOf value between {low} and {high}")
+    return first, last
+
+
+def _merge_allof(schema):
+    merged = {key: value for key, value in schema.items() if key != "allOf"}
+    for part in schema["allOf"]:
+        merged["properties"] = {**merged.get("properties", {}),
+                                **part.get("properties", {})}
+        merged["required"] = list(dict.fromkeys(
+            [*merged.get("required", []), *part.get("required", [])]
+        ))
+        merged.update({key: value for key, value in part.items()
+                       if key not in {"properties", "required"}})
+    return merged
+
+
+def sample_value(schema, lower_bound=0, upper_bound=100):
+    if "const" in schema:
+        return deepcopy(schema["const"])
+    if "enum" in schema:
+        return deepcopy(random.choice(schema["enum"]))
+    if schema.get("nullable") and random.random() < 0.1:
+        return None
+    for composition in ("oneOf", "anyOf"):
+        if composition in schema:
+            return sample_value(random.choice(schema[composition]), lower_bound, upper_bound)
+    if "allOf" in schema:
+        return sample_value(_merge_allof(schema), lower_bound, upper_bound)
+
+    kind = _kind(schema)
+    if kind in ("integer", "number"):
+        low, high = _bounds(schema, kind, lower_bound, upper_bound)
+        step = schema.get("multipleOf")
+        if step:
+            first, last = _multiple_range(low, high, step)
+            value = random.randint(first, last) * step
+            return int(value) if kind == "integer" else value
+        if kind == "integer":
+            return random.randint(low, high)
+        return min(high, max(low, round(random.uniform(low, high), 3)))
+    if kind == "boolean":
+        return random.choice((False, True))
+    if kind == "string":
+        minimum = schema.get("minLength", 0)
+        maximum = schema.get("maxLength", max(minimum, 12))
+        length = random.randint(minimum, maximum)
+        return "".join(random.choices(ALPHABET, k=length))
+    if kind == "array":
+        minimum = schema.get("minItems", 0)
+        maximum = schema.get("maxItems", max(minimum, 3))
+        count = random.randint(minimum, maximum)
+        return [sample_value(schema.get("items", {}), lower_bound, upper_bound)
+                for _ in range(count)]
+    if kind == "object":
+        required = set(schema.get("required", []))
+        return {
+            name: sample_value(property_schema, lower_bound, upper_bound)
+            for name, property_schema in schema.get("properties", {}).items()
+            if name in required or random.choice((False, True))
+        }
+    if kind == "null":
+        return None
+    raise ValueError(f"Unsupported input schema: {schema}")
+
+
+def random_sampling(operations, lower_bound=0, upper_bound=100):
+    operation = random.choice(operations)
+    action = {"method": operation["method"], "path": operation["path"], "params": {}}
+    for param in operation.get("parameters", []):
+        location = LOCATIONS.get(param.get("in", "query"))
+        if location is None:
+            raise ValueError(f"Unsupported parameter location: {param['in']}")
+        if not param.get("required", True) and random.choice((False, True)):
+            continue
+        schema = param.get("schema") or {"type": param["type"]}
+        action.setdefault(location, {})[param["name"]] = sample_value(
+            schema, lower_bound, upper_bound
+        )
+    body = operation.get("request_body")
+    if body and (body["required"] or random.choice((False, True))):
+        action["json"] = sample_value(body["schema"], lower_bound, upper_bound)
+    return [action]
+
+
+def _mutate_value(value, peer, schema, lower_bound, upper_bound):
+    if "const" in schema:
+        return deepcopy(schema["const"])
+    if "enum" in schema:
+        choices = [item for item in schema["enum"] if item != value]
+        return deepcopy(random.choice(choices)) if choices else value
+    for composition in ("oneOf", "anyOf"):
+        if composition in schema:
+            return _mutate_value(value, peer, random.choice(schema[composition]),
+                                 lower_bound, upper_bound)
+    if "allOf" in schema:
+        return _mutate_value(value, peer, _merge_allof(schema),
+                             lower_bound, upper_bound)
+
+    kind = _kind(schema)
+    if kind in ("integer", "number"):
+        low, high = _bounds(schema, kind, lower_bound, upper_bound)
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return sample_value(schema, lower_bound, upper_bound)
+        other = peer if isinstance(peer, (int, float)) and not isinstance(peer, bool) else value
+        result = value + random.uniform(-1, 1) * (value - other)
+        result = max(low, min(high, result))
+        step = schema.get("multipleOf")
+        if step:
+            first, last = _multiple_range(low, high, step)
+            result = max(first, min(last, round(result / step))) * step
+        if kind == "integer":
+            return int(round(result))
+        return min(high, max(low, round(result, 3))) if not step else result
+    if kind == "boolean":
+        return not value
+    if kind == "string":
+        if value and random.choice((False, True)):
+            position = random.randrange(len(value))
+            return value[:position] + random.choice(ALPHABET) + value[position + 1:]
+        return sample_value(schema, lower_bound, upper_bound)
+    if kind == "array":
+        result = list(value)
+        minimum = schema.get("minItems", 0)
+        maximum = schema.get("maxItems", max(minimum, 3))
+        options = (["change"] if result else [])
+        if len(result) < maximum:
+            options.append("add")
+        if len(result) > minimum:
+            options.append("remove")
+        if not options:
+            return result
+        choice = random.choice(options)
+        if choice == "add":
+            result.append(sample_value(schema.get("items", {}), lower_bound, upper_bound))
+        elif choice == "remove":
+            result.pop(random.randrange(len(result)))
+        else:
+            index = random.randrange(len(result))
+            peer_item = peer[index] if isinstance(peer, list) and index < len(peer) else None
+            result[index] = _mutate_value(result[index], peer_item, schema.get("items", {}),
+                                          lower_bound, upper_bound)
+        return result
+    if kind == "object":
+        result = dict(value)
+        properties = schema.get("properties", {})
+        if not properties:
+            return result
+        name = random.choice(list(properties))
+        if name not in result:
+            result[name] = sample_value(properties[name], lower_bound, upper_bound)
+        elif name not in schema.get("required", []) and random.choice((False, True)):
+            del result[name]
+        else:
+            peer_value = peer.get(name) if isinstance(peer, dict) else None
+            result[name] = _mutate_value(result[name], peer_value, properties[name],
+                                         lower_bound, upper_bound)
+        return result
+    if kind == "null":
+        return None
+    raise ValueError(f"Unsupported input schema: {schema}")
+
+
+def mutate_candidate(candidate, peer, operation=None, lower_bound=0, upper_bound=100):
+    """Change one query/path/header/cookie field or JSON body while preserving shape."""
+    result = deepcopy(candidate)
+    action = result[0]
+    peer_action = peer[0]
+    if operation is None:
+        parameters = [
+            {"name": name, "in": location, "required": True,
+             "schema": {"type": "boolean" if isinstance(value, bool) else
+                        "integer" if isinstance(value, int) else
+                        "number" if isinstance(value, float) else "string"}}
+            for location, field in LOCATIONS.items()
+            for name, value in action.get(field, {}).items()
+        ]
+        operation = {"parameters": parameters}
+    slots = [(LOCATIONS[param.get("in", "query")], param["name"],
+              param.get("schema") or {"type": param["type"]}, param.get("required", True))
+             for param in operation.get("parameters", [])]
+    if "request_body" in operation:
+        slots.append(("json", None, operation["request_body"]["schema"],
+                      operation["request_body"]["required"]))
+    if not slots:
+        return result
+    field, name, schema, required = random.choice(slots)
+    if field == "json":
+        if "json" not in action:
+            action["json"] = sample_value(schema, lower_bound, upper_bound)
+        elif not required and random.choice((False, True)):
+            del action["json"]
+        else:
+            action["json"] = _mutate_value(action["json"], peer_action.get("json"),
+                                           schema, lower_bound, upper_bound)
+        return result
+    values = action.setdefault(field, {})
+    if name not in values:
+        values[name] = sample_value(schema, lower_bound, upper_bound)
+    elif not required and random.choice((False, True)):
+        del values[name]
+    else:
+        other = peer_action.get(field, {}).get(name)
+        values[name] = _mutate_value(values[name], other, schema, lower_bound, upper_bound)
+    return result

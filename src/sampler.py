@@ -1,0 +1,148 @@
+import requests
+from urllib.parse import quote
+
+from .candidates import random_sampling
+
+
+def _wire_value(value):
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, list):
+        return ",".join(map(_wire_value, value))
+    return str(value)
+
+
+def _resolve_references(value, previous_results):
+    if isinstance(value, dict):
+        if set(value) == {"$response"}:
+            reference = value["$response"]
+            index = reference["action"]
+            if not isinstance(index, int) or index < 0 or index >= len(previous_results):
+                raise ValueError(f"Invalid response reference: {reference}")
+            result = previous_results[index]
+            for key in reference["path"]:
+                result = result[key]
+            return result
+        return {key: _resolve_references(item, previous_results)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [_resolve_references(item, previous_results) for item in value]
+    return value
+
+
+def _request_kwargs(action, base_url):
+    path = action["path"]
+    for name, value in action.get("path_params", {}).items():
+        path = path.replace("{" + name + "}", quote(_wire_value(value), safe=""))
+    if "{" in path:
+        raise ValueError(f"Missing path parameter in {path}")
+
+    kwargs = {
+        "method": action["method"],
+        "url": base_url + path,
+        "params": action.get("params", {}),
+        "timeout": 5,
+    }
+    if action.get("headers"):
+        kwargs["headers"] = {key: _wire_value(value) for key, value in action["headers"].items()}
+    if action.get("cookies"):
+        kwargs["cookies"] = {key: _wire_value(value) for key, value in action["cookies"].items()}
+    if "json" in action:
+        kwargs["json"] = action["json"]
+
+    return kwargs
+
+
+def execute_candidate(candidate, base_url, archive=None, reset_path=None):
+    """Execute an HTTP sequence and combine branch feedback from all actions."""
+    if not candidate:
+        raise ValueError("A candidate must contain at least one HTTP action")
+    if reset_path is not None:
+        reset_response = requests.request(
+            method="POST", url=base_url + reset_path, timeout=5
+        )
+        reset_response.raise_for_status()
+
+    results = []
+    catalog = []
+    prerequisites = {}
+    distances = {}
+    sources = {}
+    for original in candidate:
+        action = _resolve_references(original, results)
+        response = requests.request(**_request_kwargs(action, base_url))
+        payload = response.json()
+        if not isinstance(payload, dict) or "branch_distances" not in payload:
+            response.raise_for_status()
+            raise ValueError(f"No branch telemetry from {action['method']} {action['path']}")
+        results.append(payload)
+        prerequisites.update(payload.get("branch_prerequisites", {}))
+        for branch_id in payload["branch_catalog"]:
+            if branch_id not in sources:
+                catalog.append(branch_id)
+                sources[branch_id] = (original["method"], original["path"])
+        for branch_id, measurement in payload["branch_distances"].items():
+            previous = distances.get(branch_id, measurement)
+            distances[branch_id] = {
+                outcome: min(measurement[outcome], previous[outcome])
+                for outcome in ("true", "false")
+            }
+
+    combined = {
+        "result": results[-1].get("result"),
+        "branch_catalog": tuple(catalog),
+        "branch_prerequisites": prerequisites,
+        "branch_distances": distances,
+        "action_results": results,
+    }
+    if archive is not None:
+        archive.record(candidate, distances, catalog, branch_sources=sources)
+
+    return response, combined
+
+
+def fitness_function(candidate, base_url, target_branch_id, target_outcome,
+                     archive=None, reset_path=None):
+    response, payload = execute_candidate(candidate, base_url, archive, reset_path)
+    distances = payload["branch_distances"]
+    prerequisites = payload["branch_prerequisites"].get(target_branch_id, [])
+    outcome_key = "true" if target_outcome else "false"
+
+    if target_branch_id in distances:
+        distance = distances[target_branch_id][outcome_key]
+        fitness = 1 / (1 + distance)
+        if prerequisites:
+            fitness = 0.5 + 0.5 * fitness
+        stage = "target"
+    else:
+        # Score the first enclosing guard that prevents reaching the target.
+        guard = next(
+            (
+                (guard_id, guard_outcome)
+                for guard_id, guard_outcome in prerequisites
+                if guard_id in distances
+                and distances[guard_id]["true" if guard_outcome else "false"] > 0
+            ),
+            None,
+        )
+        if guard is None:
+            # An earlier exception can skip a later condition without an
+            # enclosing guard. No distance was measured for this candidate.
+            distance = None
+            fitness = 0.0
+            stage = "unreached"
+        else:
+            guard_id, guard_outcome = guard
+            distance = distances[guard_id]["true" if guard_outcome else "false"]
+            fitness = 0.5 / (1 + distance)
+            stage = f"guard {guard_id}={guard_outcome}"
+
+    # Mesafe sıfırsa seçilen dal çalıştı.
+    target_covered = target_branch_id in distances and distance == 0
+
+    print(f"Input: {candidate[0]}, Status: {response.status_code}, "
+          f"Branch: {target_branch_id}={target_outcome}, "
+          f"Stage: {stage}, Covered: {target_covered}, Distance: {distance}, "
+          f"Fitness: {fitness:.4f}")
+
+    return fitness
