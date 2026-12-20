@@ -45,16 +45,18 @@ SUTS = {
                          "hard_target": None, "live_only": True},
 }
 
-# Sequence options per profile; a variant is "strategy" or "strategy:profile".
+# Generation options per profile; a variant is "strategy" or "strategy:profile".
 PROFILES = {
-    "b1": {},  # run_generation defaults: free sampling, free structure, negative testing
-    "legacy": {"smart_sampling": 1.0, "negative_rate": 0.0, "free_structure": False},
+    "c2": {},  # run_generation defaults: one archive search, B1 sequence options
+    "b1": {"search": "per_target"},
+    "legacy": {"search": "per_target", "smart_sampling": 1.0, "negative_rate": 0.0,
+               "free_structure": False},
 }
 
 
 def parse_variant(variant):
     strategy, _, profile = variant.partition(":")
-    profile = profile or "b1"
+    profile = profile or "c2"
     if profile not in PROFILES:
         raise SystemExit(f"Unknown profile {profile!r}; choose from {sorted(PROFILES)}")
     return strategy, profile

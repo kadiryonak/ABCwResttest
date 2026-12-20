@@ -43,7 +43,7 @@ class MultiEndpointTests(unittest.TestCase):
         finally:
             random.setstate(random_state)
 
-    def test_default_options_cover_every_target_with_free_sequences(self):
+    def test_default_archive_search_covers_every_target(self):
         run = self._run_main()
         archive = run["archive"]
         self.assertEqual(len(archive.targets_of_kind(BRANCH)), 98)
@@ -52,7 +52,9 @@ class MultiEndpointTests(unittest.TestCase):
         # Negative testing also reaches every documented 422.
         self.assertEqual(archive.uncovered_targets, set())
         self.assertEqual(archive.server_errors, {})
-        self.assertLess(run["http_counter"].sent, 3000)
+        # Full coverage comes well before the budget; the rest explores.
+        self.assertEqual(archive.trace[-1][1], 206)
+        self.assertLess(archive.trace[-1][0], 3000)
         suite = archive.compact_suite()
         self.assertTrue(any(
             action["path"] == "/shipments" and action["json"]["weight"] == 42
@@ -66,7 +68,7 @@ class MultiEndpointTests(unittest.TestCase):
 
     def test_legacy_options_reproduce_target_ending_search(self):
         run = self._run_main(RESTTEST_SMART_SAMPLING="1", RESTTEST_NEGATIVE_RATE="0",
-                             RESTTEST_FREE_STRUCTURE="0")
+                             RESTTEST_FREE_STRUCTURE="0", RESTTEST_SEARCH="per_target")
 
         archive = run["archive"]
         self.assertEqual(len(run["dependency_reports"]), 5)

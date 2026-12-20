@@ -4,13 +4,15 @@ Settings come from environment variables:
 RESTTEST_CONFIG (SUT config file), RESTTEST_BASE_URL, RESTTEST_STRATEGY
 (``abc`` or ``random``), RESTTEST_SEED, RESTTEST_MAX_ACTIONS, RESTTEST_HTTP_BUDGET,
 RESTTEST_SMART_SAMPLING (0.5), RESTTEST_NEGATIVE_RATE (0.1) and
-RESTTEST_FREE_STRUCTURE (1; 0 with SMART_SAMPLING=1 and NEGATIVE_RATE=0 is legacy).
+RESTTEST_FREE_STRUCTURE (1; 0 with SMART_SAMPLING=1 and NEGATIVE_RATE=0 is legacy)
+and RESTTEST_SEARCH (``archive``: one search over every target, the default;
+``per_target``: one search per branch target in turn).
 """
 
 import json
 import os
 
-from .generator import STRATEGIES, run_generation
+from .generator import SEARCH_MODES, STRATEGIES, run_generation
 from .sut_config import load_config
 from .targets import TARGET_KINDS, sort_key
 
@@ -26,15 +28,18 @@ HTTP_REQUEST_BUDGET = int(os.environ.get("RESTTEST_HTTP_BUDGET", "3000"))
 SMART_SAMPLING = float(os.environ.get("RESTTEST_SMART_SAMPLING", "0.5"))
 NEGATIVE_RATE = float(os.environ.get("RESTTEST_NEGATIVE_RATE", "0.1"))
 FREE_STRUCTURE = os.environ.get("RESTTEST_FREE_STRUCTURE", "1") not in ("0", "false", "no")
+SEARCH = os.environ.get("RESTTEST_SEARCH", "archive")
 if MAX_ACTIONS < 1:
     raise ValueError("RESTTEST_MAX_ACTIONS must be positive")
 if STRATEGY not in STRATEGIES:
     raise ValueError(f"RESTTEST_STRATEGY must be one of {sorted(STRATEGIES)}")
+if SEARCH not in SEARCH_MODES:
+    raise ValueError(f"RESTTEST_SEARCH must be one of {SEARCH_MODES}")
 
 result = run_generation(SUT_CONFIG, strategy=STRATEGY, seed=SEED,
                         http_budget=HTTP_REQUEST_BUDGET, max_actions=MAX_ACTIONS,
                         smart_sampling=SMART_SAMPLING, negative_rate=NEGATIVE_RATE,
-                        free_structure=FREE_STRUCTURE)
+                        free_structure=FREE_STRUCTURE, search=SEARCH)
 archive = result.archive
 http_counter = result.http_counter
 operations = result.operations
@@ -42,7 +47,7 @@ dependency_reports = result.dependency_reports
 abc = result.last_search
 
 print("\nFinal Result:")
-print("Strategy:", STRATEGY, "seed:", SEED)
+print("Strategy:", STRATEGY, "search:", SEARCH, "seed:", SEED)
 print("Evaluations:", archive.evaluations)
 print("HTTP requests (including OpenAPI, resets and probes):", http_counter.sent)
 print("HTTP request budget:", http_counter.limit)

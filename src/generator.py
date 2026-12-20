@@ -1,9 +1,15 @@
 """One complete test-generation run, reusable by the CLI and the benchmark.
 
 Pipeline: load OpenAPI -> discover branches by calling each operation once ->
-probe inferred dependencies -> for each uncovered observed target, run one
-search (ABC or a baseline) that maximises the target's fitness. Every executed
-candidate is recorded in the archive, whatever the strategy.
+probe inferred dependencies -> search. Every executed candidate is recorded
+in the archive, whatever the strategy.
+
+Two search modes:
+
+* ``archive`` (default, plan step C2): one search spends the whole budget on
+  every uncovered target of every kind, see ``src/archive_search.py``.
+* ``per_target``: for each uncovered observed branch target in turn, one
+  search maximises that target's fitness (the earlier design).
 """
 
 import random
@@ -12,6 +18,7 @@ from dataclasses import dataclass, field
 import requests
 
 from .archive import TestArchive
+from .archive_search import ArchiveABC, ArchiveRandomSearch
 from .auth import authenticator_for
 from .baselines import RandomSearch
 from .budget import RequestBudgetExceeded
@@ -22,10 +29,13 @@ from .sampler import RequestCounter, execute_candidate, fitness_function, random
 from .search import ABC
 from .sequences import (LEGACY_OPTIONS, SequenceOptions, infer_dependencies,
                         mutate_sequence, sample_candidate)
-from .targets import BRANCH, documented_status_targets, line_targets, sort_key
+from .targets import (BRANCH, LINE, STATUS, documented_status_targets, line_targets,
+                      sort_key)
 
 
 STRATEGIES = {"abc": ABC, "random": RandomSearch}
+ARCHIVE_STRATEGIES = {"abc": ArchiveABC, "random": ArchiveRandomSearch}
+SEARCH_MODES = ("archive", "per_target")
 
 
 class TracingArchive(TestArchive):
@@ -47,6 +57,35 @@ class TracingArchive(TestArchive):
         return result
 
 
+def _execute(candidate, config, operations_by_source, archive, counter, auth):
+    """Run a test, resetting first when any of its operations needs a reset."""
+    reset = None
+    if any(config.reset_path_for(operations_by_source[(action["method"], action["path"])])
+           for action in candidate):
+        reset = config.reset_path
+    return execute_candidate(candidate, config.base_url, archive, reset, counter, auth)
+
+
+def _operation_for(target, archive, operations):
+    """The operation a test for ``target`` should end with.
+
+    Branches and lines map to the operation that first reached them; a
+    status target names its operation. Unknown (never reached): any operation.
+    """
+    source = None
+    if target is not None and target.kind == BRANCH:
+        source = archive.branch_sources.get(target.name)
+    elif target is not None and target.kind == LINE:
+        source = archive.line_sources.get(target.name)
+    elif target is not None and target.kind == STATUS:
+        method, _, path = target.name.partition(" ")
+        source = (method, path)
+    for operation in operations:
+        if (operation["method"], operation["path"]) == source:
+            return operation
+    return random.choice(operations)
+
+
 def fetch_line_catalog(config, request_counter=None):
     """Every line id the SUT measures (one HTTP request)."""
     if request_counter is not None:
@@ -64,7 +103,8 @@ class GenerationResult:
     operations: list
     dependencies: dict
     dependency_reports: list
-    searches: list = field(default_factory=list)  # (target, best_fitness, search)
+    # (target, best_fitness, search); one (None, None, search) in archive mode
+    searches: list = field(default_factory=list)
 
     @property
     def last_search(self):
@@ -74,12 +114,17 @@ class GenerationResult:
 def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                    max_actions=4, population_size=40, limit=5,
                    max_iterations=10, probe_dependencies=True, log=print,
-                   smart_sampling=0.5, negative_rate=0.1, free_structure=True):
+                   smart_sampling=0.5, negative_rate=0.1, free_structure=True,
+                   search="archive", patience=None, search_options=None):
     """``smart_sampling``, ``negative_rate`` and ``free_structure`` are the
     ``SequenceOptions``; ``smart_sampling=1, negative_rate=0,
-    free_structure=False`` reproduces the target-ending sampler exactly."""
+    free_structure=False`` reproduces the target-ending sampler exactly.
+    ``search`` is ``"archive"`` or ``"per_target"``; ``max_iterations`` only
+    applies to ``per_target`` (the archive search runs until the budget ends)."""
     if max_actions < 1:
         raise ValueError("max_actions must be positive")
+    if search not in SEARCH_MODES:
+        raise ValueError(f"search must be one of {SEARCH_MODES}")
     options = SequenceOptions(max_actions=max_actions, smart_sampling=smart_sampling,
                               negative_rate=negative_rate, free_structure=free_structure)
     if (options.smart_sampling, options.negative_rate, options.free_structure) == (
@@ -136,6 +181,25 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
 
     result = GenerationResult(archive, http_counter, operations, dependencies,
                               dependency_reports)
+    if search == "archive":
+        if not discovery_exhausted:
+            log(f"\nArchive search ({strategy}) over every target kind")
+            colony = ARCHIVE_STRATEGIES[strategy](
+                archive,
+                evaluate=lambda candidate: _execute(candidate, config, operations_by_source,
+                                                    archive, http_counter, auth)[1],
+                sample=lambda focus: sample_candidate(
+                    _operation_for(focus, archive, operations), operations_by_source,
+                    dependencies, options),
+                mutate=lambda candidate, peer: mutate_sequence(
+                    candidate, peer, operations_by_source, dependencies=dependencies,
+                    max_actions=max_actions, options=options),
+                population_size=population_size, limit=limit, patience=patience,
+                request_counter=http_counter, log=log, **(search_options or {}),
+            ).run()
+            result.searches.append((None, None, colony))
+        return result
+
     attempted = set()
     while not discovery_exhausted:
         # Only branch targets have a distance to search on (for now).

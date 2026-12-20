@@ -35,6 +35,7 @@ class TestArchive:
         self.status_codes = {}   # "METHOD /path" -> exact status codes observed
         self.line_sources = {}   # line id -> (method, path) of the first action reaching it
         self._tests = {}
+        self._covered = set()    # union of the tests' covered targets
         self._best = {}          # target -> TargetBest
 
     @property
@@ -44,11 +45,7 @@ class TestArchive:
 
     @property
     def covered_targets(self):
-        return {
-            target
-            for record in self._tests.values()
-            for target in record["covered"]
-        }
+        return set(self._covered)
 
     @property
     def uncovered_targets(self):
@@ -80,6 +77,14 @@ class TestArchive:
         """The test holding the best ``h`` of ``target`` (shortest if covered)."""
         best = self._best.get(target)
         return deepcopy(self._tests[best.key]["candidate"]) if best else None
+
+    def best_entry(self, target):
+        """``(test, {target: h} of that test)`` for the best test of ``target``."""
+        best = self._best.get(target)
+        if best is None:
+            return None
+        record = self._tests[best.key]
+        return deepcopy(record["candidate"]), dict(record["heuristics"])
 
     def shortest_tests(self):
         """``{covered target: its shortest covering test}``."""
@@ -116,14 +121,19 @@ class TestArchive:
 
         key = json.dumps(candidate, sort_keys=True)
         if key not in self._tests:
-            self._tests[key] = {"candidate": deepcopy(candidate), "covered": set()}
+            self._tests[key] = {"candidate": deepcopy(candidate), "covered": set(),
+                                "heuristics": {}}
 
         covered = self._tests[key]["covered"]
         covered.update(covered_branch_targets(branch_distances))
         covered.update(covered_targets)
+        self._covered.update(covered)
         for line_id, source in (line_sources or {}).items():
             self.line_sources.setdefault(line_id, source)
 
+        known = self._tests[key]["heuristics"]
+        for target, h in (heuristics or {}).items():
+            known[target] = max(h, known.get(target, 0.0))
         improved = set()
         for target, h in (heuristics or {}).items():
             if improves(h, len(candidate), self._best.get(target)):
