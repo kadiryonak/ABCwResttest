@@ -3,6 +3,7 @@
 import random
 import runpy
 import unittest
+from os import environ
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
@@ -89,6 +90,26 @@ class MultiEndpointTests(unittest.TestCase):
             and test[-1]["json"]["order_id"]["$response"]["action"] == 1
             for test in archive.compact_suite()
         ))
+
+    def test_main_stops_at_configured_http_budget(self):
+        random_state = random.getstate()
+        try:
+            with patch.dict(environ, {"RESTTEST_HTTP_BUDGET": "100",
+                                     "RESTTEST_MAX_ACTIONS": "4"}):
+                with patch("src.openapi_reader.requests.get",
+                           side_effect=lambda url, timeout:
+                           request_through_asgi("GET", url, timeout=timeout)):
+                    with patch("src.sampler.requests.request",
+                               side_effect=request_through_asgi):
+                        with redirect_stdout(StringIO()):
+                            run = runpy.run_module("src.main", run_name="__main__")
+        finally:
+            random.setstate(random_state)
+        self.assertLessEqual(run["http_counter"].sent, 100)
+        self.assertEqual(run["http_counter"].limit, 100)
+        self.assertTrue(run["abc"].budget_exhausted)
+        self.assertEqual(run["MAX_ACTIONS"], 4)
+        self.assertEqual(len(run["dependency_reports"]), 4)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import random
 
+from .budget import RequestBudgetExceeded
 from .candidates import mutate_candidate
 
 random.seed(42)
@@ -37,6 +38,7 @@ class ABC:
         # Şimdiye kadar bulunan en iyi çözüm.
         self.best_candidate = None
         self.best_fitness = float("-inf")
+        self.budget_exhausted = False
 
     def evaluate_population(self):
 
@@ -184,12 +186,24 @@ class ABC:
             self.best_candidate = self.population[best_index]
             self.best_fitness = self.fitness_scores[best_index]
 
+    def _run_with_budget(self, phase):
+        try:
+            phase()
+        except RequestBudgetExceeded as exc:
+            self.budget_exhausted = True
+            if self.fitness_scores:
+                self.update_best()
+            print(exc)
+            return False
+        return True
+
     def run(self, max_iterations, target_fitness=None):
 
         print("Initial population:", self.population)
 
         # Başlangıç popülasyonunu değerlendir.
-        self.evaluate_population()
+        if not self._run_with_budget(self.evaluate_population):
+            return self.best_candidate, self.best_fitness
 
         # İlk global en iyi çözümü belirle.
         self.update_best()
@@ -204,7 +218,8 @@ class ABC:
 
             # Görevli arı fazı.
             print("\nEmployed Bee Phase:")
-            self.employed_bee_phase()
+            if not self._run_with_budget(self.employed_bee_phase):
+                break
             self.update_best()
             if target_fitness is not None and self.best_fitness >= target_fitness:
                 print("Target reached in the employed bee phase.")
@@ -212,7 +227,8 @@ class ABC:
 
             # Gözcü arı fazı.
             print("\nOnlooker Bee Phase:")
-            self.onlooker_bee_phase()
+            if not self._run_with_budget(self.onlooker_bee_phase):
+                break
 
             # Scout öncesinde en iyi çözümü kaydet.
             self.update_best()
@@ -222,7 +238,8 @@ class ABC:
 
             # Kâşif arı fazı.
             print("\nScout Bee Phase:")
-            self.scout_bee_phase()
+            if not self._run_with_budget(self.scout_bee_phase):
+                break
 
             # Scout sonrası en iyi çözümü güncelle.
             self.update_best()

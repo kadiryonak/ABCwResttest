@@ -174,6 +174,14 @@ def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
                                                dependencies)
             controls = _control_actions(links, operations_by_source[consumer],
                                         trials)
+            required = len(controls) * (2 ** len(links)) * (len(prefix) + 2)
+            if (request_counter is not None
+                    and request_counter.remaining is not None
+                    and request_counter.remaining < required):
+                reports.append(DependencyProbeReport(
+                    consumer, sources, None, "Insufficient HTTP request budget"
+                ))
+                continue
             evidence = compare_binding_group(links, prefix, controls, base_url,
                                              reset_path, request_counter)
             reports.append(DependencyProbeReport(consumer, sources, evidence))
@@ -224,6 +232,8 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
                 raise ValueError("Consumer controls must use literal values")
 
     counter = request_counter if request_counter is not None else RequestCounter()
+    counter.ensure(len(consumer_actions) * (2 ** len(links)) *
+                   (len(producer_sequence) + 2))
     cases = []
     for trial, consumer in enumerate(consumer_actions):
         for bindings in product((False, True), repeat=len(links)):

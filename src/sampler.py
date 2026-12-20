@@ -1,20 +1,13 @@
 import requests
 from urllib.parse import quote
-from dataclasses import dataclass
 
+from .budget import RequestCounter
 from .candidates import random_sampling
-
-
-@dataclass
-class RequestCounter:
-    """Count attempted HTTP requests, including resets and failed calls."""
-
-    sent: int = 0
 
 
 def _send_request(request_counter=None, **kwargs):
     if request_counter is not None:
-        request_counter.sent += 1
+        request_counter.record_attempt()
     return requests.request(**kwargs)
 
 
@@ -72,6 +65,8 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     """Execute an HTTP sequence and combine branch feedback from all actions."""
     if not candidate:
         raise ValueError("A candidate must contain at least one HTTP action")
+    if request_counter is not None:
+        request_counter.ensure(len(candidate) + (reset_path is not None))
     if reset_path is not None:
         reset_response = _send_request(
             request_counter,

@@ -166,6 +166,8 @@ def bind_sequence(link, producer_action, consumer_action, dependencies=None):
 
 def sample_sequence(operation, operations_by_source, dependencies=None, max_actions=3):
     """Recursively prepend producers, stopping at cycles or the action limit."""
+    if max_actions < 1:
+        raise ValueError("max_actions must be positive")
     if dependencies is None:
         dependencies = infer_dependencies(operations_by_source.values())
 
@@ -293,6 +295,8 @@ def swap_prefix_actions(candidate, position):
 def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
                     upper_bound=100, dependencies=None, max_actions=3):
     """Mutate values or sequence structure while keeping references valid."""
+    if max_actions < 1 or len(candidate) > max_actions:
+        raise ValueError("Candidate exceeds max_actions")
     if dependencies is None:
         dependencies = infer_dependencies(operations_by_source.values())
     result = deepcopy(candidate)

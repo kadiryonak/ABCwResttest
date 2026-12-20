@@ -122,6 +122,47 @@ class SequenceStructureTests(unittest.TestCase):
         finally:
             random.setstate(state)
 
+    def test_four_action_limit_allows_longer_inferred_chain(self):
+        def operation(path, input_name=None, output_name=None):
+            item = {"method": "POST", "path": path, "parameters": []}
+            if input_name:
+                item["request_body"] = {"required": True, "schema": {
+                    "type": "object", "properties": {
+                        input_name: {"type": "integer"}},
+                    "required": [input_name],
+                }}
+            if output_name:
+                item["response_schemas"] = {"200": {"type": "object",
+                    "properties": {"result": {"type": "object", "properties": {
+                        output_name: {"type": "integer"}}}}}}
+            return item
+
+        operations = [operation("/a", output_name="a_id"),
+                      operation("/b", "a_id", "b_id"),
+                      operation("/c", "b_id", "c_id"),
+                      operation("/d", "c_id")]
+        by_source = {(item["method"], item["path"]): item for item in operations}
+        links = infer_dependencies(operations)
+        state = random.getstate()
+        try:
+            random.seed(42)
+            candidates = [sample_sequence(operations[-1], by_source, links,
+                                          max_actions=4) for _ in range(50)]
+            complete = next(item for item in candidates if len(item) == 4)
+            self.assertEqual([action["path"] for action in complete],
+                             ["/a", "/b", "/c", "/d"])
+            self.assertEqual(complete[-1]["json"]["c_id"],
+                             response_reference(2, ("result", "c_id")))
+            for _ in range(50):
+                complete = mutate_sequence(complete, complete, by_source,
+                                           dependencies=links, max_actions=4)
+                self.assertLessEqual(len(complete), 4)
+                self.assertTrue(validate_sequence(complete))
+            with self.assertRaises(ValueError):
+                sample_sequence(operations[-1], by_source, links, max_actions=0)
+        finally:
+            random.setstate(state)
+
 
 if __name__ == "__main__":
     unittest.main()
