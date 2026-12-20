@@ -85,23 +85,35 @@ def _request_kwargs(action, base_url):
         kwargs["cookies"] = {key: _wire_value(value) for key, value in action["cookies"].items()}
     if "json" in action:
         kwargs["json"] = action["json"]
+    if "form" in action:
+        # Form fields are flat key/value pairs; ``None`` means "not sent".
+        kwargs["data"] = {key: _wire_value(value) for key, value in action["form"].items()
+                          if value is not None}
 
     return kwargs
 
 
 def execute_candidate(candidate, base_url, archive=None, reset_path=None,
-                      request_counter=None):
-    """Execute an HTTP sequence and combine branch feedback from all actions."""
+                      request_counter=None, auth=None):
+    """Execute an HTTP sequence and combine branch feedback from all actions.
+
+    ``auth`` (a ``TokenAuthenticator``) adds the credential to actions whose
+    operation is secured; a login, when needed, counts against the budget.
+    """
     if not candidate:
         raise ValueError("A candidate must contain at least one HTTP action")
+    secured = auth is not None and any(action.get("auth") for action in candidate)
     if request_counter is not None:
-        request_counter.ensure(len(candidate) + (reset_path is not None))
+        login = auth.login_cost(reset_path is not None) if secured else 0
+        request_counter.ensure(len(candidate) + (reset_path is not None) + login)
     if reset_path is not None:
         reset_response = _send_request(
             request_counter,
             method="POST", url=base_url + reset_path, timeout=5
         )
         reset_response.raise_for_status()
+        if auth is not None:
+            auth.after_reset()
 
     results = []
     catalog = []
@@ -113,7 +125,10 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
     statuses = []
     for original in candidate:
         action = _resolve_references(original, results)
-        response = _send_request(request_counter, **_request_kwargs(action, base_url))
+        kwargs = _request_kwargs(action, base_url)
+        if action.get("auth") and auth is not None:
+            auth.apply(kwargs)
+        response = _send_request(request_counter, **kwargs)
         payload, telemetry = read_telemetry(response)
         if telemetry is None:
             response.raise_for_status()
@@ -167,9 +182,9 @@ def execute_candidate(candidate, base_url, archive=None, reset_path=None,
 
 
 def fitness_function(candidate, base_url, target_branch_id, target_outcome,
-                     archive=None, reset_path=None, request_counter=None):
+                     archive=None, reset_path=None, request_counter=None, auth=None):
     response, payload = execute_candidate(candidate, base_url, archive, reset_path,
-                                          request_counter)
+                                          request_counter, auth)
     distances = payload["branch_distances"]
     prerequisites = payload["branch_prerequisites"].get(target_branch_id, [])
     outcome_key = "true" if target_outcome else "false"

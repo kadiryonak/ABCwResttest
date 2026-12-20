@@ -10,6 +10,7 @@ import random
 from dataclasses import dataclass, field
 
 from .archive import TestArchive
+from .auth import authenticator_for
 from .baselines import RandomSearch
 from .budget import RequestBudgetExceeded
 from .candidates import mutate_candidate
@@ -69,6 +70,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
     base_url = config.base_url
 
     operations = load_operations(config, http_counter)
+    auth = authenticator_for(config, http_counter)
     operations_by_source = {
         (operation["method"], operation["path"]): operation for operation in operations
     }
@@ -80,7 +82,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
     for operation in operations:
         try:
             execute_candidate(random_sampling([operation]), base_url, archive,
-                              config.reset_path_for(operation), http_counter)
+                              config.reset_path_for(operation), http_counter, auth)
         except RequestBudgetExceeded:
             discovery_exhausted = True
             log("HTTP request budget exhausted during operation discovery.")
@@ -93,7 +95,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         try:
             dependency_reports = probe_inferred_dependencies(
                 operations_by_source, dependencies, base_url, http_counter,
-                config=config,
+                config=config, auth=auth,
             )
         finally:
             random.setstate(state)
@@ -132,7 +134,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         def evaluate(candidate, branch_id=branch_id, outcome=outcome,
                      reset_path=reset_path):
             return fitness_function(candidate, base_url, branch_id, outcome,
-                                    archive, reset_path, http_counter)
+                                    archive, reset_path, http_counter, auth)
 
         def mutate(candidate, peer, operation=operation, source=source):
             if source in dependencies:

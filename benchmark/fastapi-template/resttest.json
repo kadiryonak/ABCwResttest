@@ -4,5 +4,13 @@
   "reset_path": "/__reset",
   "reset_scope": [],
   "start_command": [".venv/bin/python", "driver.py", "{port}"],
-  "ready_path": "/__health"
+  "ready_path": "/__health",
+  "auth": {
+    "login": {"method": "POST", "path": "/api/v1/login/access-token",
+              "form": {"username": "admin@example.com", "password": "password123"}},
+    "token_path": ["access_token"],
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "refresh": "once"
+  }
 }

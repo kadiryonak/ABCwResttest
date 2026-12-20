@@ -21,8 +21,21 @@ def _resolve(schema, document, seen=frozenset()):
     return {key: _resolve(value, document, seen) for key, value in schema.items()}
 
 
+FORM_MEDIA_TYPES = ("application/x-www-form-urlencoded", "multipart/form-data")
+
+
+def _is_secured(details, document):
+    """True when every security alternative needs credentials.
+
+    Operation-level ``security`` overrides the document's; an empty
+    requirement object (``{}``) means anonymous access is also allowed.
+    """
+    requirements = details.get("security", document.get("security", []))
+    return bool(requirements) and all(requirement for requirement in requirements)
+
+
 def parse_operations(document):
-    """Extract operations with query, path, header, cookie and JSON body inputs."""
+    """Extract operations with query, path, header, cookie, JSON and form inputs."""
     operations = []
     for path, path_item in document.get("paths", {}).items():
         common = path_item.get("parameters", [])
@@ -41,15 +54,24 @@ def parse_operations(document):
                     "type": schema.get("type"), "schema": schema,
                     "required": param.get("required", False) or param["in"] == "path",
                 })
-            operation = {"method": method.upper(), "path": path, "parameters": parameters}
+            operation = {"method": method.upper(), "path": path, "parameters": parameters,
+                         "secured": _is_secured(details, document)}
             body = details.get("requestBody")
             if body:
                 body = _resolve(body, document)
                 content = body.get("content", {})
+                form = next((media for media in FORM_MEDIA_TYPES if media in content), None)
                 if "application/json" in content:
                     operation["request_body"] = {
                         "schema": _resolve(content["application/json"]["schema"], document),
                         "required": body.get("required", False),
+                        "media_type": "json",
+                    }
+                elif form is not None:
+                    operation["request_body"] = {
+                        "schema": _resolve(content[form].get("schema", {}), document),
+                        "required": body.get("required", False),
+                        "media_type": "form",
                     }
                 elif body.get("required"):
                     raise ValueError(f"Unsupported request body media type for {method} {path}")

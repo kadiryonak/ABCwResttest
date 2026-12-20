@@ -1,13 +1,51 @@
 """Generate and mutate HTTP calls using OpenAPI input schemas."""
 
 import random
+import re
 import string
 import math
+import uuid
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 
 
 LOCATIONS = {"query": "params", "path": "path_params", "header": "headers", "cookie": "cookies"}
 ALPHABET = string.ascii_letters + string.digits
+BODY_KEYS = {"json": "json", "form": "form"}
+_LITERAL_PATTERN = re.compile(r"\^?([A-Za-z0-9_\-]+)\$?")
+_EPOCH = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+def body_key(operation):
+    """Action key holding the request body: ``"json"`` or ``"form"``."""
+    body = operation.get("request_body") or {}
+    return BODY_KEYS[body.get("media_type", "json")]
+
+
+def _random_text(minimum, maximum):
+    return "".join(random.choices(ALPHABET, k=random.randint(minimum, maximum)))
+
+
+def _formatted_string(schema):
+    """A value of a known ``format`` or a literal ``pattern``; ``None`` otherwise."""
+    pattern = schema.get("pattern")
+    if pattern is not None:
+        literal = _LITERAL_PATTERN.fullmatch(pattern)
+        return literal.group(1) if literal else None
+    kind = schema.get("format")
+    if kind == "email":
+        local_length = max(1, min(8, schema.get("maxLength", 64) - len("@example.com")))
+        return _random_text(1, local_length).lower() + "@example.com"
+    if kind == "uuid":
+        return str(uuid.UUID(int=random.getrandbits(128), version=4))
+    if kind == "date-time":
+        moment = _EPOCH + timedelta(seconds=random.randint(0, 10 * 365 * 86400))
+        return moment.isoformat().replace("+00:00", "Z")
+    if kind == "date":
+        return (_EPOCH + timedelta(days=random.randint(0, 3650))).date().isoformat()
+    if kind in ("uri", "url"):
+        return "https://example.com/" + _random_text(1, 8)
+    return None
 
 
 def _kind(schema):
@@ -112,10 +150,12 @@ def sample_value(schema, lower_bound=0, upper_bound=100):
     if kind == "boolean":
         return random.choice((False, True))
     if kind == "string":
+        formatted = _formatted_string(schema)
+        if formatted is not None:
+            return formatted
         minimum = schema.get("minLength", 0)
         maximum = schema.get("maxLength", max(minimum, 12))
-        length = random.randint(minimum, maximum)
-        return "".join(random.choices(ALPHABET, k=length))
+        return _random_text(minimum, min(maximum, max(minimum, 64)))
     if kind == "array":
         minimum = schema.get("minItems", 0)
         maximum = schema.get("maxItems", max(minimum, 3))
@@ -149,7 +189,9 @@ def random_sampling(operations, lower_bound=0, upper_bound=100):
         )
     body = operation.get("request_body")
     if body and (body["required"] or random.choice((False, True))):
-        action["json"] = sample_value(body["schema"], lower_bound, upper_bound)
+        action[body_key(operation)] = sample_value(body["schema"], lower_bound, upper_bound)
+    if operation.get("secured"):
+        action["auth"] = True
     return [action]
 
 
@@ -185,6 +227,9 @@ def _mutate_value(value, peer, schema, lower_bound, upper_bound):
     if kind == "boolean":
         return not value
     if kind == "string":
+        if _formatted_string(schema) is not None:
+            # Editing one character would break the format; draw a new value.
+            return sample_value(schema, lower_bound, upper_bound)
         if value and random.choice((False, True)):
             position = random.randrange(len(value))
             return value[:position] + random.choice(ALPHABET) + value[position + 1:]
@@ -250,19 +295,19 @@ def mutate_candidate(candidate, peer, operation=None, lower_bound=0, upper_bound
               param.get("schema") or {"type": param["type"]}, param.get("required", True))
              for param in operation.get("parameters", [])]
     if "request_body" in operation:
-        slots.append(("json", None, operation["request_body"]["schema"],
+        slots.append((body_key(operation), None, operation["request_body"]["schema"],
                       operation["request_body"]["required"]))
     if not slots:
         return result
     field, name, schema, required = random.choice(slots)
-    if field == "json":
-        if "json" not in action:
-            action["json"] = sample_value(schema, lower_bound, upper_bound)
+    if field in BODY_KEYS:
+        if field not in action:
+            action[field] = sample_value(schema, lower_bound, upper_bound)
         elif not required and random.choice((False, True)):
-            del action["json"]
+            del action[field]
         else:
-            action["json"] = _mutate_value(action["json"], peer_action.get("json"),
-                                           schema, lower_bound, upper_bound)
+            action[field] = _mutate_value(action[field], peer_action.get(field),
+                                          schema, lower_bound, upper_bound)
         return result
     values = action.setdefault(field, {})
     if name not in values:

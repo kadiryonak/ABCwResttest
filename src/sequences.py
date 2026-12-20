@@ -4,7 +4,7 @@ import random
 from copy import deepcopy
 from dataclasses import dataclass
 
-from .candidates import mutate_candidate, random_sampling
+from .candidates import BODY_KEYS, body_key, mutate_candidate, random_sampling
 from .sut_config import DEMO_CONFIG
 
 INPUT_LOCATIONS = {"path": "path_params", "query": "params",
@@ -52,7 +52,7 @@ def _input_fields(operation):
     body = operation.get("request_body")
     if body:
         for path, schema in _fields(body["schema"]):
-            yield "json", path, schema
+            yield body_key(operation), path, schema
 
 
 def _same_collection_id(producer, consumer, response_path, input_location, input_path):
@@ -108,8 +108,8 @@ def reset_path_for(operation, config=None):
 
 
 def _input_container(action, link):
-    if link.input_location == "json":
-        return action.setdefault("json", {})
+    if link.input_location in BODY_KEYS:
+        return action.setdefault(link.input_location, {})
     return action.setdefault(INPUT_LOCATIONS[link.input_location], {})
 
 

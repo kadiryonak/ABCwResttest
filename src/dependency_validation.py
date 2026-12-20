@@ -154,7 +154,7 @@ def _control_actions(links, operation, count):
 
 def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
                                 request_counter=None, trials=2,
-                                max_bindings=4, config=None):
+                                max_bindings=4, config=None, auth=None):
     """Run controlled groups for every inferred consumer when a reset exists."""
     reports = []
     for consumer, links in sorted(dependencies.items()):
@@ -176,7 +176,8 @@ def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
                                                dependencies)
             controls = _control_actions(links, operations_by_source[consumer],
                                         trials)
-            required = len(controls) * (2 ** len(links)) * (len(prefix) + 2)
+            required = (len(controls) * (2 ** len(links)) * (len(prefix) + 2)
+                        + _login_allowance(auth, len(controls) * (2 ** len(links))))
             if (request_counter is not None
                     and request_counter.remaining is not None
                     and request_counter.remaining < required):
@@ -185,7 +186,7 @@ def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
                 ))
                 continue
             evidence = compare_binding_group(links, prefix, controls, base_url,
-                                             reset_path, request_counter)
+                                             reset_path, request_counter, auth)
             reports.append(DependencyProbeReport(consumer, sources, evidence))
         except (KeyError, TypeError, ValueError) as exc:
             reports.append(DependencyProbeReport(consumer, (), None,
@@ -193,8 +194,15 @@ def probe_inferred_dependencies(operations_by_source, dependencies, base_url,
     return reports
 
 
+def _login_allowance(auth, cases):
+    """Upper bound on login requests while running ``cases`` reset candidates."""
+    if auth is None:
+        return 0
+    return cases if auth.refresh == "after_reset" else 1
+
+
 def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
-                          reset_path, request_counter=None):
+                          reset_path, request_counter=None, auth=None):
     """Repeat a full binding factorial with the same producer prefix per case.
 
     Each consumer action supplies literal control values for the tested fields.
@@ -234,8 +242,9 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
                 raise ValueError("Consumer controls must use literal values")
 
     counter = request_counter if request_counter is not None else RequestCounter()
-    counter.ensure(len(consumer_actions) * (2 ** len(links)) *
-                   (len(producer_sequence) + 2))
+    cases_count = len(consumer_actions) * (2 ** len(links))
+    counter.ensure(cases_count * (len(producer_sequence) + 2)
+                   + _login_allowance(auth, cases_count))
     cases = []
     for trial, consumer in enumerate(consumer_actions):
         for bindings in product((False, True), repeat=len(links)):
@@ -251,7 +260,8 @@ def compare_binding_group(links, producer_sequence, consumer_actions, base_url,
             try:
                 response, payload = execute_candidate(candidate, base_url,
                                                       reset_path=reset_path,
-                                                      request_counter=counter)
+                                                      request_counter=counter,
+                                                      auth=auth)
                 cases.append(BindingCase(
                     trial=trial, bindings=bindings, status=response.status_code,
                     covered=_covered(payload["action_results"][-1]),
@@ -271,7 +281,8 @@ def _covered(result):
 
 
 def compare_dependency(link, operations_by_source, base_url,
-                       consumer_action=None, producer_action=None, config=None):
+                       consumer_action=None, producer_action=None, config=None,
+                       auth=None):
     """Run standalone and linked candidates from the same configured reset.
 
     This is one observation. No effect does not disprove a dependency; without
@@ -294,13 +305,13 @@ def compare_dependency(link, operations_by_source, base_url,
     error = None
     try:
         standalone_response, standalone = execute_candidate(
-            [consumer_action], base_url, reset_path=reset_path
+            [consumer_action], base_url, reset_path=reset_path, auth=auth
         )
         standalone_status = standalone_response.status_code
         standalone_covered = _covered(standalone["action_results"][-1])
         linked_response, linked = execute_candidate(
             bind_sequence(link, producer_action, consumer_action),
-            base_url, reset_path=reset_path,
+            base_url, reset_path=reset_path, auth=auth,
         )
         linked_status = linked_response.status_code
         bound_value = linked["action_results"][0]
