@@ -27,8 +27,8 @@ from .dependency_validation import probe_inferred_dependencies
 from .openapi_reader import load_operations
 from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
-from .sequences import (LEGACY_OPTIONS, SequenceOptions, infer_dependencies,
-                        mutate_sequence, sample_candidate)
+from .sampling import CHAIN_MODES, chain_strategy
+from .sequences import LEGACY_OPTIONS, SequenceOptions, infer_dependencies
 from .targets import (BRANCH, LINE, STATUS, documented_status_targets, line_targets,
                       sort_key)
 
@@ -115,7 +115,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                    max_actions=4, population_size=40, limit=5,
                    max_iterations=10, probe_dependencies=True, log=print,
                    smart_sampling=0.5, negative_rate=0.1, free_structure=True,
-                   search="archive", patience=None, search_options=None):
+                   search="archive", patience=None, search_options=None,
+                   chain_mode="rebind"):
     """``smart_sampling``, ``negative_rate`` and ``free_structure`` are the
     ``SequenceOptions``; ``smart_sampling=1, negative_rate=0,
     free_structure=False`` reproduces the target-ending sampler exactly.
@@ -125,6 +126,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         raise ValueError("max_actions must be positive")
     if search not in SEARCH_MODES:
         raise ValueError(f"search must be one of {SEARCH_MODES}")
+    if chain_mode not in CHAIN_MODES:
+        raise ValueError(f"chain_mode must be one of {CHAIN_MODES}")
     options = SequenceOptions(max_actions=max_actions, smart_sampling=smart_sampling,
                               negative_rate=negative_rate, free_structure=free_structure)
     if (options.smart_sampling, options.negative_rate, options.free_structure) == (
@@ -145,6 +148,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         (operation["method"], operation["path"]): operation for operation in operations
     }
     dependencies = infer_dependencies(operations)
+    chains = chain_strategy(chain_mode, operations_by_source, dependencies, options)
+    log(f"Chain handling: {chain_mode}")
     archive.add_targets(documented_status_targets(operations))
     if config.line_catalog_path:
         archive.add_targets(line_targets(fetch_line_catalog(config, http_counter)))
@@ -188,12 +193,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                 archive,
                 evaluate=lambda candidate: _execute(candidate, config, operations_by_source,
                                                     archive, http_counter, auth)[1],
-                sample=lambda focus: sample_candidate(
-                    _operation_for(focus, archive, operations), operations_by_source,
-                    dependencies, options),
-                mutate=lambda candidate, peer: mutate_sequence(
-                    candidate, peer, operations_by_source, dependencies=dependencies,
-                    max_actions=max_actions, options=options),
+                sample=lambda focus: chains.sample(_operation_for(focus, archive, operations)),
+                mutate=chains.mutate,
                 population_size=population_size, limit=limit, patience=patience,
                 request_counter=http_counter, log=log, **(search_options or {}),
             ).run()
@@ -219,7 +220,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         reset_path = config.reset_path_for(operation)
 
         def sample(operation=operation):
-            return sample_candidate(operation, operations_by_source, dependencies, options)
+            return chains.sample(operation)
 
         def evaluate(candidate, branch_id=branch_id, outcome=outcome,
                      reset_path=reset_path):
@@ -228,9 +229,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
 
         def mutate(candidate, peer, operation=operation, source=source):
             if options.free_structure or source in dependencies:
-                return mutate_sequence(candidate, peer, operations_by_source,
-                                       dependencies=dependencies,
-                                       max_actions=max_actions, options=options)
+                return chains.mutate(candidate, peer)
             return mutate_candidate(candidate, peer, operation,
                                     lower_bound=0, upper_bound=100)
 

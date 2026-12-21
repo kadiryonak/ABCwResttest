@@ -6,7 +6,9 @@ RESTTEST_CONFIG (SUT config file), RESTTEST_BASE_URL, RESTTEST_STRATEGY
 RESTTEST_SMART_SAMPLING (0.5), RESTTEST_NEGATIVE_RATE (0.1) and
 RESTTEST_FREE_STRUCTURE (1; 0 with SMART_SAMPLING=1 and NEGATIVE_RATE=0 is legacy)
 and RESTTEST_SEARCH (``archive``: one search over every target, the default;
-``per_target``: one search per branch target in turn).
+``per_target``: one search per branch target in turn) and RESTTEST_CHAIN_MODE
+(``rebind``: chains change and are re-bound, the default; ``frozen``: smart
+sampled chains only change values, as in DABC-HS).
 """
 
 import json
@@ -29,6 +31,7 @@ SMART_SAMPLING = float(os.environ.get("RESTTEST_SMART_SAMPLING", "0.5"))
 NEGATIVE_RATE = float(os.environ.get("RESTTEST_NEGATIVE_RATE", "0.1"))
 FREE_STRUCTURE = os.environ.get("RESTTEST_FREE_STRUCTURE", "1") not in ("0", "false", "no")
 SEARCH = os.environ.get("RESTTEST_SEARCH", "archive")
+CHAIN_MODE = os.environ.get("RESTTEST_CHAIN_MODE", "rebind")
 if MAX_ACTIONS < 1:
     raise ValueError("RESTTEST_MAX_ACTIONS must be positive")
 if STRATEGY not in STRATEGIES:
@@ -39,7 +42,8 @@ if SEARCH not in SEARCH_MODES:
 result = run_generation(SUT_CONFIG, strategy=STRATEGY, seed=SEED,
                         http_budget=HTTP_REQUEST_BUDGET, max_actions=MAX_ACTIONS,
                         smart_sampling=SMART_SAMPLING, negative_rate=NEGATIVE_RATE,
-                        free_structure=FREE_STRUCTURE, search=SEARCH)
+                        free_structure=FREE_STRUCTURE, search=SEARCH,
+                        chain_mode=CHAIN_MODE)
 archive = result.archive
 http_counter = result.http_counter
 operations = result.operations
@@ -47,7 +51,7 @@ dependency_reports = result.dependency_reports
 abc = result.last_search
 
 print("\nFinal Result:")
-print("Strategy:", STRATEGY, "search:", SEARCH, "seed:", SEED)
+print("Strategy:", STRATEGY, "search:", SEARCH, "chains:", CHAIN_MODE, "seed:", SEED)
 print("Evaluations:", archive.evaluations)
 print("HTTP requests (including OpenAPI, resets and probes):", http_counter.sent)
 print("HTTP request budget:", http_counter.limit)

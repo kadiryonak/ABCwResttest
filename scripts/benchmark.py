@@ -47,7 +47,8 @@ SUTS = {
 
 # Generation options per profile; a variant is "strategy" or "strategy:profile".
 PROFILES = {
-    "c2": {},  # run_generation defaults: one archive search, B1 sequence options
+    "c2": {},  # run_generation defaults: one archive search, B1 options, rebinding chains
+    "frozen": {"chain_mode": "frozen"},  # c2 with DABC-HS frozen chains
     "b1": {"search": "per_target"},
     "legacy": {"search": "per_target", "smart_sampling": 1.0, "negative_rate": 0.0,
                "free_structure": False},

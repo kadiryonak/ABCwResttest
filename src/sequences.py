@@ -493,9 +493,19 @@ def mutate_sequence(candidate, peer, operations_by_source, lower_bound=0,
             validate_sequence(result)
             return result
 
-    # Value mutation: only actions with inputs can change. A mutation that only
-    # touched a response-bound field is restored by rebinding and would leave the
-    # candidate unchanged, wasting HTTP requests, so retry a few times.
+    return mutate_values(result, peer, operations_by_source, dependencies,
+                         lower_bound, upper_bound)
+
+
+def mutate_values(candidate, peer, operations_by_source, dependencies,
+                  lower_bound=0, upper_bound=100):
+    """Change input values of one action; structure and bound fields stay.
+
+    Only actions with inputs can change. A mutation that only touched a
+    response-bound field is restored by rebinding and would leave the
+    candidate unchanged, wasting HTTP requests, so retry a few times.
+    """
+    result = deepcopy(candidate)
     mutable = [index for index, action in enumerate(result)
                if _has_inputs(operations_by_source[(action["method"], action["path"])])]
     if not mutable:
