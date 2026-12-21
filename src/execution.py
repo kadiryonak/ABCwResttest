@@ -1,3 +1,5 @@
+"""Execute a candidate (HTTP sequence) against the SUT and read its telemetry."""
+
 import json
 
 import requests

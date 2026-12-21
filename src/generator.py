@@ -25,7 +25,7 @@ from .budget import RequestBudgetExceeded
 from .candidates import mutate_candidate
 from .dependency_validation import probe_inferred_dependencies
 from .openapi_reader import load_operations
-from .sampler import RequestCounter, execute_candidate, fitness_function, random_sampling
+from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
 from .sequences import (LEGACY_OPTIONS, SequenceOptions, infer_dependencies,
                         mutate_sequence, sample_candidate)

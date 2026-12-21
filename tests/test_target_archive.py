@@ -7,7 +7,7 @@ from examples.fastapi_demo.api import app
 from src.archive import TargetBest, TestArchive, improves
 from src.heuristics import CALLED_OPERATION, branch_heuristic, target_heuristics
 from src.openapi_reader import parse_operations
-from src.sampler import execute_candidate
+from src.execution import execute_candidate
 from src.sequences import response_reference
 from src.targets import (STATUS, Target, branch_target, documented_status_targets,
                          line_target)
@@ -86,7 +86,7 @@ class TargetArchiveTests(unittest.TestCase):
             {"method": "POST", "path": "/orders", "params": {},
              "json": {"product_id": response_reference(1, ("result", "product_id"))}},
         ]
-        with patch("src.sampler.requests.request", side_effect=request_through_asgi):
+        with patch("src.execution.requests.request", side_effect=request_through_asgi):
             _, payload = execute_candidate(chain, BASE_URL, archive, reset_path="/__reset")
         self.assertEqual(payload["improved"], set(payload["heuristics"]))
         covered = {target for target, h in payload["heuristics"].items() if h == 1}

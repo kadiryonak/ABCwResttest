@@ -29,7 +29,7 @@ def _wsgi_run(strategy, seed, budget):
     spec.loader.exec_module(module)
     config = replace(load_config(WSGI_EXAMPLE / "resttest.json", environ={}),
                      base_url="http://wsgi.test")
-    with patch("src.sampler.requests.request", side_effect=make_wsgi_requester(module.app)), \
+    with patch("src.execution.requests.request", side_effect=make_wsgi_requester(module.app)), \
             contextlib.redirect_stdout(io.StringIO()):
         return run_generation(config, strategy=strategy, seed=seed, http_budget=budget,
                               log=lambda *_: None)

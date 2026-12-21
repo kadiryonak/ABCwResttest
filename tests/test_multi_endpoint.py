@@ -36,7 +36,7 @@ class MultiEndpointTests(unittest.TestCase):
             with patch.dict(environ, settings):
                 with patch("src.openapi_reader.requests.get", side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
-                    with patch("src.sampler.requests.request",
+                    with patch("src.execution.requests.request",
                                side_effect=request_through_asgi):
                         with redirect_stdout(StringIO()):
                             return runpy.run_module("src.main", run_name="__main__")
@@ -152,7 +152,7 @@ class MultiEndpointTests(unittest.TestCase):
                 with patch("src.openapi_reader.requests.get",
                            side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
-                    with patch("src.sampler.requests.request",
+                    with patch("src.execution.requests.request",
                                side_effect=request_through_asgi):
                         with redirect_stdout(StringIO()):
                             run = runpy.run_module("src.main", run_name="__main__")

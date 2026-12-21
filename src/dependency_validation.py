@@ -8,7 +8,7 @@ from math import ceil, floor
 import requests
 
 from .candidates import random_sampling
-from .sampler import RequestCounter, execute_candidate
+from .execution import RequestCounter, execute_candidate
 from .targets import Target, covered_branch_targets
 from .sequences import (Dependency, _get_input, _input_fields, _set_input, bind_sequence,
                         reset_path_for, response_reference, validate_sequence)

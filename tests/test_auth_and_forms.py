@@ -8,7 +8,7 @@ from src.auth import AuthenticationError, TokenAuthenticator
 from src.budget import RequestBudgetExceeded, RequestCounter
 from src.candidates import mutate_candidate, random_sampling, sample_value
 from src.openapi_reader import parse_operations
-from src.sampler import execute_candidate
+from src.execution import execute_candidate
 from src.sequences import infer_dependencies
 
 
@@ -114,7 +114,7 @@ class AuthenticationTests(unittest.TestCase):
 
     def setUp(self):
         self.sent = []
-        self.patches = [patch("src.sampler.requests.request", side_effect=self.send),
+        self.patches = [patch("src.execution.requests.request", side_effect=self.send),
                         patch("src.auth.requests.request", side_effect=self.send)]
         for item in self.patches:
             item.start()

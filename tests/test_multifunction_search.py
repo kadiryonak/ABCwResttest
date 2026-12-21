@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from examples.fastapi_demo.api import calculate_endpoint
 from src.archive import TestArchive
-from src.sampler import fitness_function, random_sampling
+from src.execution import fitness_function, random_sampling
 from src.search import ABC
 from src.targets import branch_target
 
@@ -37,7 +37,7 @@ class MultifunctionSearchTests(unittest.TestCase):
         try:
             random.seed(10)
             with patch(
-                "src.sampler.requests.request",
+                "src.execution.requests.request",
                 side_effect=lambda method, url, params, timeout: FakeResponse(
                     calculate_endpoint(params["x"])
                 ),

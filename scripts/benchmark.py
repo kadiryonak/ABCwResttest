@@ -104,7 +104,7 @@ def run_one(name, variant, seed, budget, live):
         base_url, sender = _in_memory_sender(name)
         from dataclasses import replace
         config = replace(config, base_url=base_url)
-        with patch("src.sampler.requests.request", side_effect=sender), \
+        with patch("src.execution.requests.request", side_effect=sender), \
                 patch("src.openapi_reader.requests.get",
                       side_effect=lambda url, timeout=5, **_: sender("GET", url, timeout=timeout)), \
                 contextlib.redirect_stdout(sink):

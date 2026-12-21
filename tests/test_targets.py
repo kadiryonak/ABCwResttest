@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from src.archive import TestArchive
 from src.openapi_reader import parse_operations
-from src.sampler import execute_candidate
+from src.execution import execute_candidate
 from src.targets import (BRANCH, LINE, STATUS, Target, branch_target, branch_targets,
                          covered_branch_targets, documented_status_targets, sort_key,
                          status_class, status_target)
@@ -76,7 +76,7 @@ class StatusTargetTests(unittest.TestCase):
         candidate = [{"method": "POST", "path": "/items", "params": {}},
                      {"method": "GET", "path": "/items/{id}", "params": {},
                       "path_params": {"id": 1}}]
-        with patch("src.sampler.requests.request",
+        with patch("src.execution.requests.request",
                    side_effect=[FakeResponse(201), FakeResponse(503)]):
             _, payload = execute_candidate(candidate, "http://sut", archive)
 

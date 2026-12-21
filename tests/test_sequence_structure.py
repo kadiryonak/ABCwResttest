@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from examples.fastapi_demo.api import app
 from src.openapi_reader import parse_operations
-from src.sampler import execute_candidate
+from src.execution import execute_candidate
 from src.sequences import (
     infer_dependencies, insert_producer, mutate_sequence, remove_action,
     response_reference, sample_sequence, swap_prefix_actions, validate_sequence,
@@ -34,7 +34,7 @@ class SequenceStructureTests(unittest.TestCase):
 
     def test_two_links_feed_one_checkout_and_close_nested_branch(self):
         self.assertTrue(validate_sequence(self.chain))
-        with patch("src.sampler.requests.request", side_effect=request_through_asgi):
+        with patch("src.execution.requests.request", side_effect=request_through_asgi):
             response, payload = execute_candidate(self.chain, BASE_URL,
                                                   reset_path="/__reset")
         self.assertEqual(response.status_code, 200)
