@@ -17,6 +17,7 @@ search per branch target (``search="per_target"``).
 
 from .abc_archive import ArchiveABC
 from .abc_classic import ClassicABC
+from .mio import MIO
 from .base import (AllTargetsCovered, FocusedSearch, FocusSelector, FoodSource, Individual,
                    SearchAlgorithm)
 from .per_target_abc import ABC
@@ -26,6 +27,7 @@ from .random_search import RandomFocusSearch, RandomSearch
 ALGORITHMS = {
     "abc_archive": ArchiveABC,
     "abc_classic": ClassicABC,
+    "mio": MIO,
     "random": RandomSearch,
     "random_focus": RandomFocusSearch,
 }
