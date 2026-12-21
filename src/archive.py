@@ -141,6 +141,17 @@ class TestArchive:
                 improved.add(target)
         return improved
 
+    def coverage_matrix(self):
+        """The minimization archive: ``[(test, covered targets)]`` of every
+        executed test that covered something.
+
+        The per-target bests (the search archive) keep one test per target;
+        the smallest suite may need tests that are best for no single target,
+        so suite minimization reads every test's coverage instead.
+        """
+        return [(deepcopy(record["candidate"]), frozenset(record["covered"]))
+                for record in self._tests.values() if record["covered"]]
+
     def compact_suite(self):
         """Greedily select tests covering all targets reached so far."""
         remaining = self.covered_targets

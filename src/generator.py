@@ -24,6 +24,7 @@ from .baselines import RandomSearch
 from .budget import RequestBudgetExceeded
 from .candidates import mutate_candidate
 from .dependency_validation import probe_inferred_dependencies
+from .minimization import minimize as minimize_suite_stage
 from .openapi_reader import load_operations
 from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .search import ABC
@@ -105,6 +106,8 @@ class GenerationResult:
     dependency_reports: list
     # (target, best_fitness, search); one (None, None, search) in archive mode
     searches: list = field(default_factory=list)
+    # Stage 2 (``minimize=True``): the minimized, re-verified final suite.
+    suite: object = None
 
     @property
     def last_search(self):
@@ -116,12 +119,17 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                    max_iterations=10, probe_dependencies=True, log=print,
                    smart_sampling=0.5, negative_rate=0.1, free_structure=True,
                    search="archive", patience=None, search_options=None,
-                   chain_mode="rebind"):
+                   chain_mode="rebind", minimize=False, shrink_tests=True):
     """``smart_sampling``, ``negative_rate`` and ``free_structure`` are the
     ``SequenceOptions``; ``smart_sampling=1, negative_rate=0,
     free_structure=False`` reproduces the target-ending sampler exactly.
     ``search`` is ``"archive"`` or ``"per_target"``; ``max_iterations`` only
-    applies to ``per_target`` (the archive search runs until the budget ends)."""
+    applies to ``per_target`` (the archive search runs until the budget ends).
+
+    ``minimize`` runs stage 2 after the search (``src/minimization.py``): set
+    cover over the archive, test case minimization (``shrink_tests``) and a
+    verification run. Its requests are counted separately
+    (``result.suite.http_requests``), outside ``http_budget``."""
     if max_actions < 1:
         raise ValueError("max_actions must be positive")
     if search not in SEARCH_MODES:
@@ -199,6 +207,7 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                 request_counter=http_counter, log=log, **(search_options or {}),
             ).run()
             result.searches.append((None, None, colony))
+        _minimize(result, minimize, shrink_tests, config, operations_by_source, auth, log)
         return result
 
     attempted = set()
@@ -245,4 +254,25 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         if search.budget_exhausted:
             log("Stopping search at the HTTP request budget.")
             break
+    _minimize(result, minimize, shrink_tests, config, operations_by_source, auth, log)
     return result
+
+
+def _minimize(result, minimize, shrink_tests, config, operations_by_source, auth, log):
+    """Stage 2: optimize the final suite; requests counted outside the budget."""
+    if not minimize:
+        return
+    counter = RequestCounter()
+    if auth is not None:
+        # Logins after a reset count here too, not against the spent search budget.
+        auth.request_counter = counter
+
+    def run(candidate):
+        scratch = TestArchive()
+        _execute(candidate, config, operations_by_source, scratch, counter, auth)
+        return frozenset(scratch.covered_targets)
+
+    log("\nTest suite optimization (stage 2)")
+    result.suite = minimize_suite_stage(result.archive, run, operations_by_source,
+                                        shrink_tests=shrink_tests, log=log,
+                                        request_counter=counter)

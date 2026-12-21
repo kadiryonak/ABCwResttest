@@ -65,6 +65,17 @@ class MultiEndpointTests(unittest.TestCase):
             for test in suite for action in test
             if any(item["path"] == "/checkout" for item in test)
         ))
+        # Stage 2: the minimized suite keeps every target when re-run and is
+        # no larger than the greedy suite, in tests or in HTTP requests.
+        minimized = run["suite"]
+        self.assertTrue(minimized.verified)
+        self.assertEqual(minimized.targets_after & minimized.targets_before,
+                         minimized.targets_before)
+        self.assertEqual(len(minimized.targets_before), 206)
+        self.assertLessEqual(len(minimized.tests), len(suite))
+        self.assertLessEqual(minimized.requests, minimized.selected_requests)
+        self.assertLessEqual(minimized.requests, sum(map(len, suite)))
+        self.assertGreater(minimized.http_requests, 0)
 
     def test_legacy_options_reproduce_target_ending_search(self):
         run = self._run_main(RESTTEST_SMART_SAMPLING="1", RESTTEST_NEGATIVE_RATE="0",
