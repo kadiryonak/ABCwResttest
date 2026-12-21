@@ -9,7 +9,7 @@ from unittest.mock import patch
 from examples.fastapi_demo.api import calculate_endpoint
 from src.archive import TestArchive
 from src.execution import fitness_function, random_sampling
-from src.search import ABC
+from src.algorithms import ABC
 from src.targets import branch_target
 
 

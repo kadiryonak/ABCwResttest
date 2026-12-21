@@ -7,7 +7,7 @@ in the archive, whatever the strategy.
 Two search modes:
 
 * ``archive`` (default, plan step C2): one search spends the whole budget on
-  every uncovered target of every kind, see ``src/archive_search.py``.
+  every uncovered target of every kind, see ``src/algorithms/``.
 * ``per_target``: for each uncovered observed branch target in turn, one
   search maximises that target's fitness (the earlier design).
 """
@@ -18,24 +18,24 @@ from dataclasses import dataclass, field
 import requests
 
 from .archive import TestArchive
-from .archive_search import ArchiveABC, ArchiveRandomSearch
+from .algorithms import ABC, ALGORITHMS, ALIASES, PerTargetRandomSearch, algorithm
 from .auth import authenticator_for
-from .baselines import RandomSearch
 from .budget import RequestBudgetExceeded
 from .candidates import mutate_candidate
 from .dependency_validation import probe_inferred_dependencies
 from .minimization import minimize as minimize_suite_stage
 from .openapi_reader import load_operations
 from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
-from .search import ABC
 from .sampling import CHAIN_MODES, chain_strategy
 from .sequences import LEGACY_OPTIONS, SequenceOptions, infer_dependencies
 from .targets import (BRANCH, LINE, STATUS, documented_status_targets, line_targets,
                       sort_key)
 
 
-STRATEGIES = {"abc": ABC, "random": RandomSearch}
-ARCHIVE_STRATEGIES = {"abc": ArchiveABC, "random": ArchiveRandomSearch}
+# Per-target loop (``search="per_target"``): only these two.
+PER_TARGET_STRATEGIES = {"abc": ABC, "random": PerTargetRandomSearch}
+# Every name ``run_generation(strategy=...)`` accepts in archive mode.
+STRATEGIES = sorted(ALGORITHMS) + sorted(ALIASES)
 SEARCH_MODES = ("archive", "per_target")
 
 
@@ -115,7 +115,7 @@ class GenerationResult:
 
 
 def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
-                   max_actions=4, population_size=40, limit=5,
+                   max_actions=4, population_size=None, limit=None,
                    max_iterations=10, probe_dependencies=True, log=print,
                    smart_sampling=0.5, negative_rate=0.1, free_structure=True,
                    search="archive", patience=None, search_options=None,
@@ -144,7 +144,14 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
         log("Sequence options: legacy (target-ending templates only)")
     else:
         log(f"Sequence options: {options}")
-    search_class = STRATEGIES[strategy]
+    # None: each algorithm uses the values of its own paper (ours: 40 and 5).
+    if search == "per_target":
+        population_size, limit = population_size or 40, limit or 5
+        if strategy not in PER_TARGET_STRATEGIES:
+            raise ValueError(f"per_target search supports {sorted(PER_TARGET_STRATEGIES)}")
+        search_class = PER_TARGET_STRATEGIES[strategy]
+    else:
+        search_class = algorithm(strategy)
     random.seed(seed)
     http_counter = RequestCounter(limit=http_budget)
     archive = TracingArchive(http_counter)
@@ -196,8 +203,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                               dependency_reports)
     if search == "archive":
         if not discovery_exhausted:
-            log(f"\nArchive search ({strategy}) over every target kind")
-            colony = ARCHIVE_STRATEGIES[strategy](
+            log(f"\nArchive search ({search_class.name}) over every target kind")
+            colony = search_class(
                 archive,
                 evaluate=lambda candidate: _execute(candidate, config, operations_by_source,
                                                     archive, http_counter, auth)[1],

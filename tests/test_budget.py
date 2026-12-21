@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from src.budget import RequestBudgetExceeded, RequestCounter
 from src.execution import execute_candidate
-from src.search import ABC
+from src.algorithms import ABC
 
 
 class BudgetTests(unittest.TestCase):

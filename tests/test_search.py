@@ -2,7 +2,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from src.search import ABC
+from src.algorithms import ABC
 
 
 class SearchTests(unittest.TestCase):

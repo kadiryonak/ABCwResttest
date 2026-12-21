@@ -8,7 +8,8 @@ import random
 import unittest
 
 from src.archive import TestArchive
-from src.archive_search import ArchiveABC, ArchiveRandomSearch, FocusSelector, FoodSource
+from src.algorithms import ArchiveABC, FocusSelector, FoodSource
+from src.algorithms import RandomFocusSearch as ArchiveRandomSearch
 from src.budget import RequestCounter
 from src.targets import line_target
 

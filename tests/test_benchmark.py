@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from benchmark import coverage_at, mann_whitney, requests_to_full_coverage  # noqa: E402
-from src.baselines import RandomSearch  # noqa: E402
+from src.algorithms import PerTargetRandomSearch as RandomSearch  # noqa: E402
 from src.budget import RequestBudgetExceeded  # noqa: E402
 from src.generator import run_generation  # noqa: E402
 from src.sut_config import load_config  # noqa: E402
