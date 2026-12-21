@@ -17,7 +17,7 @@ import json
 import os
 
 from .generator import SEARCH_MODES, STRATEGIES, run_generation
-from .sut_config import load_config
+from .sut.sut_config import load_config
 from .targets import TARGET_KINDS, sort_key
 
 

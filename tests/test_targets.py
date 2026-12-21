@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from src.archive import TestArchive
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
 from src.targets import (BRANCH, LINE, STATUS, Target, branch_target, branch_targets,
                          covered_branch_targets, documented_status_targets, sort_key,

@@ -16,7 +16,7 @@ from benchmark import coverage_at, mann_whitney, requests_to_full_coverage  # no
 from src.algorithms import PerTargetRandomSearch as RandomSearch  # noqa: E402
 from src.budget import RequestBudgetExceeded  # noqa: E402
 from src.generator import run_generation  # noqa: E402
-from src.sut_config import load_config  # noqa: E402
+from src.sut.sut_config import load_config  # noqa: E402
 from tests.wsgi_client import make_wsgi_requester  # noqa: E402
 
 

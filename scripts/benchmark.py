@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.generator import run_generation  # noqa: E402
-from src.sut_config import load_config, running_sut  # noqa: E402
+from src.sut.sut_config import load_config, running_sut  # noqa: E402
 from src.targets import branch_target  # noqa: E402
 
 
@@ -107,7 +107,7 @@ def run_one(name, variant, seed, budget, live, minimize=False):
         from dataclasses import replace
         config = replace(config, base_url=base_url)
         with patch("src.execution.requests.request", side_effect=sender), \
-                patch("src.openapi_reader.requests.get",
+                patch("src.sut.openapi_reader.requests.get",
                       side_effect=lambda url, timeout=5, **_: sender("GET", url, timeout=timeout)), \
                 contextlib.redirect_stdout(sink):
             result = run_generation(config, strategy=strategy, seed=seed,

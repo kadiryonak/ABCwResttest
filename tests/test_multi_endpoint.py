@@ -34,7 +34,7 @@ class MultiEndpointTests(unittest.TestCase):
         random_state = random.getstate()
         try:
             with patch.dict(environ, settings):
-                with patch("src.openapi_reader.requests.get", side_effect=lambda url, timeout:
+                with patch("src.sut.openapi_reader.requests.get", side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
                     with patch("src.execution.requests.request",
                                side_effect=request_through_asgi):
@@ -160,7 +160,7 @@ class MultiEndpointTests(unittest.TestCase):
         try:
             with patch.dict(environ, {"RESTTEST_HTTP_BUDGET": "100",
                                      "RESTTEST_MAX_ACTIONS": "4"}):
-                with patch("src.openapi_reader.requests.get",
+                with patch("src.sut.openapi_reader.requests.get",
                            side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
                     with patch("src.execution.requests.request",

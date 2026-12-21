@@ -6,7 +6,7 @@ from unittest.mock import patch
 from examples.fastapi_demo.api import app
 from src.archive import TargetBest, TestArchive, improves
 from src.heuristics import CALLED_OPERATION, branch_heuristic, target_heuristics
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
 from src.sequences import response_reference
 from src.targets import (STATUS, Target, branch_target, documented_status_targets,

@@ -3,7 +3,7 @@ import unittest
 
 from examples.fastapi_demo.api import app
 from src.minimization import faults, minimize_suite, minimize_test
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.sequences import response_reference
 from src.targets import Target
 

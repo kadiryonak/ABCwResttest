@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.sut_config import load_config, running_sut  # noqa: E402
+from src.sut.sut_config import load_config, running_sut  # noqa: E402
 
 
 def main():

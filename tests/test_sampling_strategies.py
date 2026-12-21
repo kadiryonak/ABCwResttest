@@ -4,7 +4,7 @@ import random
 import unittest
 
 from examples.fastapi_demo.api import app
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.sampling import FrozenChains, RebindingChains, chain_strategy, has_references
 from src.sequences import SequenceOptions, infer_dependencies, response_reference
 

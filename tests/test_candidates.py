@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from examples.fastapi_demo.api import app
 from src.candidates import mutate_candidate, random_sampling, sample_value
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from examples.fastapi_demo.process import ProcessPayload
 from src.execution import execute_candidate
 

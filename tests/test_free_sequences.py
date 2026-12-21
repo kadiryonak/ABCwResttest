@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from src.candidates import schema_violations, violate_action
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
 from src.sequences import (
     LEGACY_OPTIONS, SequenceOptions, apply_negative_testing, infer_dependencies,
@@ -182,7 +182,7 @@ if __name__ == "__main__":
 class CrossoverTests(unittest.TestCase):
     def test_tails_are_swapped_and_references_repaired(self):
         from examples.fastapi_demo.api import app
-        from src.openapi_reader import parse_operations
+        from src.sut.openapi_reader import parse_operations
         from src.sequences import crossover, response_reference, validate_sequence
         operations = parse_operations(app.openapi())
         by_source = {(op["method"], op["path"]): op for op in operations}

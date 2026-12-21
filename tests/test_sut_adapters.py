@@ -19,10 +19,10 @@ from src.instrumentation import (
     TELEMETRY_HEADER, ASGITelemetryMiddleware, WSGITelemetryMiddleware,
     instrument_branches,
 )
-from src.openapi_reader import load_operations
+from src.sut.openapi_reader import load_operations
 from src.execution import execute_candidate, read_telemetry
 from src.sequences import infer_dependencies
-from src.sut_config import DEMO_CONFIG, SutConfig, load_config
+from src.sut.sut_config import DEMO_CONFIG, SutConfig, load_config
 from src.targets import BRANCH, LINE, branch_target
 from tests.wsgi_client import make_wsgi_requester
 
@@ -184,7 +184,7 @@ class FrameworkIndependentSearchTests(unittest.TestCase):
             with patch.dict(os.environ, {"RESTTEST_CONFIG": str(WSGI_EXAMPLE / "resttest.json"),
                                          "RESTTEST_BASE_URL": "http://wsgi.test"}):
                 with patch("src.execution.requests.request", side_effect=self.send):
-                    with patch("src.openapi_reader.requests.get",
+                    with patch("src.sut.openapi_reader.requests.get",
                                side_effect=AssertionError("OpenAPI must come from file")):
                         with contextlib.redirect_stdout(io.StringIO()):
                             run = runpy.run_module("src.main", run_name="__main__")

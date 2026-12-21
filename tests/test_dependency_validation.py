@@ -9,9 +9,9 @@ import requests
 
 from scripts.dependency_probe import main as dependency_probe_main
 from examples.fastapi_demo.api import app
-from src.dependency_validation import (compare_binding_group, compare_dependency,
+from src.sut.dependency_validation import (compare_binding_group, compare_dependency,
                                        probe_inferred_dependencies)
-from src.openapi_reader import parse_operations
+from src.sut.openapi_reader import parse_operations
 from src.execution import RequestCounter, execute_candidate
 from src.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
@@ -148,7 +148,7 @@ class DependencyValidationTests(unittest.TestCase):
 
     def test_live_probe_entrypoint_reports_joint_target_through_asgi(self):
         output = io.StringIO()
-        with (patch("src.openapi_reader.requests.get",
+        with (patch("src.sut.openapi_reader.requests.get",
                     side_effect=lambda url, timeout:
                     request_through_asgi("GET", url, timeout=timeout)),
               patch("src.execution.requests.request",
