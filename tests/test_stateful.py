@@ -5,9 +5,9 @@ import unittest
 from unittest.mock import patch
 
 from examples.fastapi_demo.api import app
-from src.archive import TestArchive
+from src.evaluation.archive import TestArchive
 from src.sut.openapi_reader import parse_operations
-from src.execution import execute_candidate
+from src.evaluation.execution import execute_candidate
 from src.representation.sequences import Dependency, infer_dependencies, mutate_sequence, response_reference, sample_sequence, validate_sequence
 from tests.asgi_client import request_through_asgi
 
@@ -31,7 +31,7 @@ class StatefulTests(unittest.TestCase):
              "path_params": {"resource_id": response_reference(0, ("result", "id"))}},
         ]
         archive = TestArchive()
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             response, payload = execute_candidate(
                 candidate, BASE_URL, archive, reset_path="/__reset"
             )
@@ -83,7 +83,7 @@ class StatefulTests(unittest.TestCase):
             {"method": "GET", "path": "/resources/{resource_id}", "params": {},
              "path_params": {"resource_id": response_reference(1, ("result", "id"))}},
         ]
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             response, payload = execute_candidate(
                 candidate, BASE_URL, reset_path="/__reset"
             )
@@ -164,7 +164,7 @@ class StatefulTests(unittest.TestCase):
                     values.append(mutated[1]["json"]["product_id"])
             self.assertIn(reference, values)
             self.assertTrue(any(isinstance(value, int) for value in values))
-            with patch("src.execution.requests.request", side_effect=request_through_asgi):
+            with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
                 response, payload = execute_candidate(candidate, BASE_URL,
                                                       reset_path="/__reset")
             self.assertEqual(response.status_code, 200)

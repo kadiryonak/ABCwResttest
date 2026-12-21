@@ -5,7 +5,7 @@ from examples.fastapi_demo.api import app
 from src.minimization import faults, minimize_suite, minimize_test
 from src.sut.openapi_reader import parse_operations
 from src.representation.sequences import response_reference
-from src.targets import Target
+from src.evaluation.targets import Target
 
 
 def action(path, length_tag=0):

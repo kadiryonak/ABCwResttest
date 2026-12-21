@@ -12,10 +12,10 @@ from examples.fastapi_demo.api import app
 from src.sut.dependency_validation import (compare_binding_group, compare_dependency,
                                        probe_inferred_dependencies)
 from src.sut.openapi_reader import parse_operations
-from src.execution import RequestCounter, execute_candidate
+from src.evaluation.execution import RequestCounter, execute_candidate
 from src.representation.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
-from src.targets import branch_target
+from src.evaluation.targets import branch_target
 
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -38,7 +38,7 @@ class DependencyValidationTests(unittest.TestCase):
             calls.append((kwargs["method"], kwargs["url"]))
             return request_through_asgi(**kwargs)
 
-        with patch("src.execution.requests.request", side_effect=send):
+        with patch("src.evaluation.execution.requests.request", side_effect=send):
             evidence = compare_dependency(
                 link, self.by_source, BASE_URL,
                 consumer_action={"method": "GET", "path": "/resources/{resource_id}",
@@ -59,7 +59,7 @@ class DependencyValidationTests(unittest.TestCase):
         standalone = {"method": "POST", "path": "/orders", "params": {},
                       "json": {"product_id": 0}}
         producer = {"method": "GET", "path": "/catalog", "params": {}}
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             evidence = compare_dependency(link, self.by_source, BASE_URL,
                                           standalone, producer)
             same_branch = compare_dependency(
@@ -81,7 +81,7 @@ class DependencyValidationTests(unittest.TestCase):
             consumer=("POST", "/orders"), input_location="json",
             input_path=("product_id",),
         )
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             evidence = compare_dependency(
                 link, self.by_source, BASE_URL,
                 consumer_action={"method": "POST", "path": "/orders", "params": {},
@@ -112,7 +112,7 @@ class DependencyValidationTests(unittest.TestCase):
             calls.append((kwargs["method"], kwargs["url"]))
             return request_through_asgi(**kwargs)
 
-        with patch("src.execution.requests.request", side_effect=send):
+        with patch("src.evaluation.execution.requests.request", side_effect=send):
             evidence = compare_binding_group(links, prefix, controls, BASE_URL,
                                              reset_path="/__reset")
 
@@ -151,7 +151,7 @@ class DependencyValidationTests(unittest.TestCase):
         with (patch("src.sut.openapi_reader.requests.get",
                     side_effect=lambda url, timeout:
                     request_through_asgi("GET", url, timeout=timeout)),
-              patch("src.execution.requests.request",
+              patch("src.evaluation.execution.requests.request",
                     side_effect=request_through_asgi),
               redirect_stdout(output)):
             dependency_probe_main()
@@ -161,7 +161,7 @@ class DependencyValidationTests(unittest.TestCase):
 
     def test_every_inferred_group_is_probed_and_requests_are_counted(self):
         counter = RequestCounter()
-        with patch("src.execution.requests.request",
+        with patch("src.evaluation.execution.requests.request",
                    side_effect=request_through_asgi):
             reports = probe_inferred_dependencies(self.by_source, self.links,
                                                   BASE_URL, counter)
@@ -197,7 +197,7 @@ class DependencyValidationTests(unittest.TestCase):
 
     def test_request_counter_includes_failed_http_attempt(self):
         counter = RequestCounter()
-        with patch("src.execution.requests.request",
+        with patch("src.evaluation.execution.requests.request",
                    side_effect=[request_through_asgi("POST", BASE_URL + "/__reset"),
                                 requests.ConnectionError("offline")]):
             with self.assertRaises(requests.ConnectionError):

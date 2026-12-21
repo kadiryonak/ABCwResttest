@@ -7,11 +7,11 @@ A fake evaluator replaces HTTP: a test is a list of integers, and target
 import random
 import unittest
 
-from src.archive import TestArchive
+from src.evaluation.archive import TestArchive
 from src.algorithms import ArchiveABC, FocusSelector, FoodSource
 from src.algorithms import RandomFocusSearch as ArchiveRandomSearch
-from src.budget import RequestCounter
-from src.targets import line_target
+from src.evaluation.budget import RequestCounter
+from src.evaluation.targets import line_target
 
 
 GOALS = {line_target(f"t{k}"): k for k in (3, 40, 77)}

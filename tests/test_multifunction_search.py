@@ -7,10 +7,10 @@ from io import StringIO
 from unittest.mock import patch
 
 from examples.fastapi_demo.api import calculate_endpoint
-from src.archive import TestArchive
-from src.execution import fitness_function, random_sampling
+from src.evaluation.archive import TestArchive
+from src.evaluation.execution import fitness_function, random_sampling
 from src.algorithms import ABC
-from src.targets import branch_target
+from src.evaluation.targets import branch_target
 
 
 class FakeResponse:
@@ -37,7 +37,7 @@ class MultifunctionSearchTests(unittest.TestCase):
         try:
             random.seed(10)
             with patch(
-                "src.execution.requests.request",
+                "src.evaluation.execution.requests.request",
                 side_effect=lambda method, url, params, timeout: FakeResponse(
                     calculate_endpoint(params["x"])
                 ),

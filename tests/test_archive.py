@@ -1,8 +1,8 @@
 import unittest
 
 from examples.fastapi_demo.api import calculate_endpoint
-from src.archive import TestArchive
-from src.targets import branch_target
+from src.evaluation.archive import TestArchive
+from src.evaluation.targets import branch_target
 
 
 def candidate_for(x):

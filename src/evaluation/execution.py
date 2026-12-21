@@ -6,7 +6,7 @@ import requests
 from urllib.parse import quote
 
 from .budget import RequestCounter
-from .representation.candidates import random_sampling
+from ..representation.candidates import random_sampling
 from .heuristics import branch_heuristic, target_heuristics
 from .targets import (STATUS, covered_line_targets, line_targets, operation_name,
                       status_target)

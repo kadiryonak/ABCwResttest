@@ -21,7 +21,7 @@ This is the algorithm's own memory. Coverage is measured on the shared
 import random
 from dataclasses import dataclass
 
-from ..targets import sort_key
+from ..evaluation.targets import sort_key
 
 
 @dataclass

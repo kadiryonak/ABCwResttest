@@ -5,8 +5,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
 
-from src.budget import RequestBudgetExceeded, RequestCounter
-from src.execution import execute_candidate
+from src.evaluation.budget import RequestBudgetExceeded, RequestCounter
+from src.evaluation.execution import execute_candidate
 from src.algorithms import ABC
 
 
@@ -17,7 +17,7 @@ class BudgetTests(unittest.TestCase):
             {"method": "GET", "path": "/catalog", "params": {}},
             {"method": "GET", "path": "/catalog", "params": {}},
         ]
-        with patch("src.execution.requests.request") as send:
+        with patch("src.evaluation.execution.requests.request") as send:
             with self.assertRaises(RequestBudgetExceeded):
                 execute_candidate(candidate, "http://127.0.0.1:8000",
                                   reset_path="/__reset", request_counter=counter)

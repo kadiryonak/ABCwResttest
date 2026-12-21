@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.sut.dependency_validation import probe_inferred_dependencies
 from src.sut.openapi_reader import load_operations
-from src.execution import RequestCounter
+from src.evaluation.execution import RequestCounter
 from src.representation.sequences import infer_dependencies
 
 

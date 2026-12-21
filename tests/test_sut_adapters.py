@@ -20,10 +20,10 @@ from src.instrumentation import (
     instrument_branches,
 )
 from src.sut.openapi_reader import load_operations
-from src.execution import execute_candidate, read_telemetry
+from src.evaluation.execution import execute_candidate, read_telemetry
 from src.representation.sequences import infer_dependencies
 from src.sut.sut_config import DEMO_CONFIG, SutConfig, load_config
-from src.targets import BRANCH, LINE, branch_target
+from src.evaluation.targets import BRANCH, LINE, branch_target
 from tests.wsgi_client import make_wsgi_requester
 
 
@@ -171,7 +171,7 @@ class FrameworkIndependentSearchTests(unittest.TestCase):
              "path_params": {"item_id": {"$response": {"action": 0, "path": ["item_id"]}}},
              "json": {"amount": 5}},
         ]
-        with patch("src.execution.requests.request", side_effect=self.send):
+        with patch("src.evaluation.execution.requests.request", side_effect=self.send):
             _, payload = execute_candidate(candidate, self.config.base_url,
                                            reset_path="/__reset")
         self.assertEqual(payload["result"], {"reserved": True, "discount": True})
@@ -183,7 +183,7 @@ class FrameworkIndependentSearchTests(unittest.TestCase):
         try:
             with patch.dict(os.environ, {"RESTTEST_CONFIG": str(WSGI_EXAMPLE / "resttest.json"),
                                          "RESTTEST_BASE_URL": "http://wsgi.test"}):
-                with patch("src.execution.requests.request", side_effect=self.send):
+                with patch("src.evaluation.execution.requests.request", side_effect=self.send):
                     with patch("src.sut.openapi_reader.requests.get",
                                side_effect=AssertionError("OpenAPI must come from file")):
                         with contextlib.redirect_stdout(io.StringIO()):

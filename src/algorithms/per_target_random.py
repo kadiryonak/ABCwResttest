@@ -1,6 +1,6 @@
 """Baseline search strategies compared against ABC under the same budget."""
 
-from ..budget import RequestBudgetExceeded
+from ..evaluation.budget import RequestBudgetExceeded
 
 
 class RandomSearch:

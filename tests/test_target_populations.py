@@ -2,7 +2,7 @@ import random
 import unittest
 
 from src.algorithms.populations import TargetPopulations
-from src.targets import Target
+from src.evaluation.targets import Target
 
 
 def target(name):

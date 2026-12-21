@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from examples.fastapi_demo.api import calculate_endpoint, transform_endpoint
 from tests.asgi_client import request_through_asgi
-from src.targets import BRANCH, LINE, STATUS, branch_target
+from src.evaluation.targets import BRANCH, LINE, STATUS, branch_target
 
 
 class MultiEndpointTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class MultiEndpointTests(unittest.TestCase):
             with patch.dict(environ, settings):
                 with patch("src.sut.openapi_reader.requests.get", side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
-                    with patch("src.execution.requests.request",
+                    with patch("src.evaluation.execution.requests.request",
                                side_effect=request_through_asgi):
                         with redirect_stdout(StringIO()):
                             return runpy.run_module("src.main", run_name="__main__")
@@ -163,7 +163,7 @@ class MultiEndpointTests(unittest.TestCase):
                 with patch("src.sut.openapi_reader.requests.get",
                            side_effect=lambda url, timeout:
                            request_through_asgi("GET", url, timeout=timeout)):
-                    with patch("src.execution.requests.request",
+                    with patch("src.evaluation.execution.requests.request",
                                side_effect=request_through_asgi):
                         with redirect_stdout(StringIO()):
                             run = runpy.run_module("src.main", run_name="__main__")

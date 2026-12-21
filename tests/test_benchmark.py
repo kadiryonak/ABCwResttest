@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from benchmark import coverage_at, mann_whitney, requests_to_full_coverage  # noqa: E402
 from src.algorithms import PerTargetRandomSearch as RandomSearch  # noqa: E402
-from src.budget import RequestBudgetExceeded  # noqa: E402
+from src.evaluation.budget import RequestBudgetExceeded  # noqa: E402
 from src.generator import run_generation  # noqa: E402
 from src.sut.sut_config import load_config  # noqa: E402
 from tests.wsgi_client import make_wsgi_requester  # noqa: E402
@@ -29,7 +29,7 @@ def _wsgi_run(strategy, seed, budget):
     spec.loader.exec_module(module)
     config = replace(load_config(WSGI_EXAMPLE / "resttest.json", environ={}),
                      base_url="http://wsgi.test")
-    with patch("src.execution.requests.request", side_effect=make_wsgi_requester(module.app)), \
+    with patch("src.evaluation.execution.requests.request", side_effect=make_wsgi_requester(module.app)), \
             contextlib.redirect_stdout(io.StringIO()):
         return run_generation(config, strategy=strategy, seed=seed, http_budget=budget,
                               log=lambda *_: None)

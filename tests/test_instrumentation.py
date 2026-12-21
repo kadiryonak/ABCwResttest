@@ -11,7 +11,7 @@ from src.instrumentation import (
     instrument_comparisons,
     reset_branch_distances,
 )
-from src.execution import fitness_function
+from src.evaluation.execution import fitness_function
 
 
 @instrument_comparisons
@@ -146,7 +146,7 @@ class InstrumentationTests(unittest.TestCase):
         candidate = [
             {"method": "GET", "path": "/calculate", "params": {"x": 91}}
         ]
-        with patch("src.execution.requests.request", return_value=FakeResponse()):
+        with patch("src.evaluation.execution.requests.request", return_value=FakeResponse()):
             with redirect_stdout(StringIO()):
                 true_fitness = fitness_function(
                     candidate, "http://test", "calculate:gt:3", True
@@ -172,7 +172,7 @@ class InstrumentationTests(unittest.TestCase):
 
         scores = []
         with patch(
-            "src.execution.requests.request",
+            "src.evaluation.execution.requests.request",
             side_effect=lambda method, url, params, timeout: FakeResponse(params["x"]),
         ):
             with redirect_stdout(StringIO()):
@@ -211,7 +211,7 @@ class InstrumentationTests(unittest.TestCase):
 
         scores = []
         with patch(
-            "src.execution.requests.request",
+            "src.evaluation.execution.requests.request",
             side_effect=lambda method, url, params, timeout: FakeResponse(params["x"]),
         ):
             with redirect_stdout(StringIO()):
@@ -248,7 +248,7 @@ class InstrumentationTests(unittest.TestCase):
 
         scores = []
         with patch(
-            "src.execution.requests.request",
+            "src.evaluation.execution.requests.request",
             side_effect=lambda method, url, params, timeout: FakeResponse(params["x"]),
         ):
             with redirect_stdout(StringIO()):
@@ -329,7 +329,7 @@ class InstrumentationTests(unittest.TestCase):
 
         scores = []
         with patch(
-            "src.execution.requests.request",
+            "src.evaluation.execution.requests.request",
             side_effect=lambda method, url, params, timeout: FakeResponse(params["x"]),
         ):
             with redirect_stdout(StringIO()):
@@ -358,7 +358,7 @@ class InstrumentationTests(unittest.TestCase):
                 return calculate_endpoint(40)
 
         candidate = [{"method": "GET", "path": "/calculate", "params": {"x": 40}}]
-        with patch("src.execution.requests.request", return_value=FakeResponse()):
+        with patch("src.evaluation.execution.requests.request", return_value=FakeResponse()):
             with redirect_stdout(StringIO()):
                 score = fitness_function(candidate, "http://test", "calculate:eq:21", True)
 

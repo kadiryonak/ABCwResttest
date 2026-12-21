@@ -5,10 +5,10 @@ import uuid
 from unittest.mock import patch
 
 from src.sut.auth import AuthenticationError, TokenAuthenticator
-from src.budget import RequestBudgetExceeded, RequestCounter
+from src.evaluation.budget import RequestBudgetExceeded, RequestCounter
 from src.representation.candidates import mutate_candidate, random_sampling, sample_value
 from src.sut.openapi_reader import parse_operations
-from src.execution import execute_candidate
+from src.evaluation.execution import execute_candidate
 from src.representation.sequences import infer_dependencies
 
 
@@ -114,7 +114,7 @@ class AuthenticationTests(unittest.TestCase):
 
     def setUp(self):
         self.sent = []
-        self.patches = [patch("src.execution.requests.request", side_effect=self.send),
+        self.patches = [patch("src.evaluation.execution.requests.request", side_effect=self.send),
                         patch("src.sut.auth.requests.request", side_effect=self.send)]
         for item in self.patches:
             item.start()

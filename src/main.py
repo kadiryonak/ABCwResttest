@@ -18,7 +18,7 @@ import os
 
 from .generator import SEARCH_MODES, STRATEGIES, run_generation
 from .sut.sut_config import load_config
-from .targets import TARGET_KINDS, sort_key
+from .evaluation.targets import TARGET_KINDS, sort_key
 
 
 # SUT-specific settings (URL, OpenAPI source, reset) come from RESTTEST_CONFIG

@@ -17,8 +17,8 @@ they executed, not on what they kept.
 
 import random
 
-from ..budget import RequestBudgetExceeded
-from ..targets import BRANCH, TARGET_KINDS, sort_key
+from ..evaluation.budget import RequestBudgetExceeded
+from ..evaluation.targets import BRANCH, TARGET_KINDS, sort_key
 
 
 class AllTargetsCovered(Exception):

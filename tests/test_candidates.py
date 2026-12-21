@@ -8,7 +8,7 @@ from examples.fastapi_demo.api import app
 from src.representation.candidates import mutate_candidate, random_sampling, sample_value
 from src.sut.openapi_reader import parse_operations
 from examples.fastapi_demo.process import ProcessPayload
-from src.execution import execute_candidate
+from src.evaluation.execution import execute_candidate
 
 
 class FakeResponse:
@@ -143,7 +143,7 @@ class CandidateTests(unittest.TestCase):
             "headers": {"X-Tier": "gold"}, "cookies": {"session": "warm"},
             "json": {"tags": [1, 2]},
         }]
-        with patch("src.execution.requests.request", return_value=FakeResponse()) as request:
+        with patch("src.evaluation.execution.requests.request", return_value=FakeResponse()) as request:
             execute_candidate(candidate, "http://test")
         request.assert_called_once_with(
             method="POST", url="http://test/items/a%2Fb",

@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 
 from .representation.sequences import remove_action
-from .targets import SERVER_ERROR, STATUS
+from .evaluation.targets import SERVER_ERROR, STATUS
 
 
 def faults(targets):

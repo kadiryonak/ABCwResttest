@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.generator import run_generation  # noqa: E402
 from src.sut.sut_config import load_config, running_sut  # noqa: E402
-from src.targets import branch_target  # noqa: E402
+from src.evaluation.targets import branch_target  # noqa: E402
 
 
 SUTS = {
@@ -106,7 +106,7 @@ def run_one(name, variant, seed, budget, live, minimize=False):
         base_url, sender = _in_memory_sender(name)
         from dataclasses import replace
         config = replace(config, base_url=base_url)
-        with patch("src.execution.requests.request", side_effect=sender), \
+        with patch("src.evaluation.execution.requests.request", side_effect=sender), \
                 patch("src.sut.openapi_reader.requests.get",
                       side_effect=lambda url, timeout=5, **_: sender("GET", url, timeout=timeout)), \
                 contextlib.redirect_stdout(sink):

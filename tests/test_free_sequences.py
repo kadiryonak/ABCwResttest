@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from src.representation.candidates import schema_violations, violate_action
 from src.sut.openapi_reader import parse_operations
-from src.execution import execute_candidate
+from src.evaluation.execution import execute_candidate
 from src.representation.sequences import (
     LEGACY_OPTIONS, SequenceOptions, apply_negative_testing, infer_dependencies,
     insert_action, mutate_sequence, remove_action, replace_action, response_reference,
@@ -147,7 +147,7 @@ class NegativeTestingTests(unittest.TestCase):
         candidate = [{"method": "GET", "path": "/calculate", "params": {"x": 5}}]
         broken = apply_negative_testing(candidate, self.by_source, rate=1.0)
         self.assertNotEqual(broken, candidate)
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             response, payload = execute_candidate(broken, BASE_URL)
         self.assertEqual(response.status_code, 422)
         self.assertEqual(payload["action_statuses"], [422])
@@ -168,7 +168,7 @@ class NegativeTestingTests(unittest.TestCase):
         chain = [{"method": "POST", "path": "/orders", "params": {}, "json": {}},
                  {"method": "GET", "path": "/orders/{order_id}", "params": {},
                   "path_params": {"order_id": response_reference(0, ("result", "order_id"))}}]
-        with patch("src.execution.requests.request", side_effect=request_through_asgi):
+        with patch("src.evaluation.execution.requests.request", side_effect=request_through_asgi):
             response, payload = execute_candidate(chain, BASE_URL, reset_path="/__reset")
         self.assertEqual(payload["action_statuses"], [422])
         self.assertEqual(payload["stopped_at"], 1)

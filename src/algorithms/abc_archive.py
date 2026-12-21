@@ -5,7 +5,7 @@ each from a fresh population and each target only once. Here one colony
 spends the whole HTTP budget on every target kind (branch, line, status):
 
 * The colony works on one *focus target* at a time. A food source's fitness
-  is its test's heuristic value ``h`` for the focus (``src/heuristics.py``).
+  is its test's heuristic value ``h`` for the focus (``src/evaluation/heuristics.py``).
   Every source remembers ``h`` of its test for all targets, so changing the
   focus costs no HTTP request.
 * ``FocusSelector`` uses feedback-directed counters (DABC-HS): a target's
