@@ -349,6 +349,65 @@ def _repair_removed(value, sampled, removed_index):
     return value
 
 
+def _remap_references(value, sampled, mapping):
+    """Re-point references with ``mapping(old) -> new index or None``.
+
+    A reference whose producer is gone (``None``) takes the schema-sampled
+    value instead (or disappears when the field was optional and unsampled).
+    """
+    if isinstance(value, dict) and set(value) == {"$response"}:
+        index = mapping(value["$response"]["action"])
+        if index is None:
+            return _MISSING if sampled is _MISSING else deepcopy(sampled)
+        result = deepcopy(value)
+        result["$response"]["action"] = index
+        return result
+    if isinstance(value, dict):
+        fixed = {}
+        for key, child in value.items():
+            replacement = _remap_references(
+                child, sampled.get(key, _MISSING) if isinstance(sampled, dict) else _MISSING,
+                mapping)
+            if replacement is not _MISSING:
+                fixed[key] = replacement
+        return fixed
+    if isinstance(value, list):
+        return [_remap_references(child, sampled[index] if isinstance(sampled, list)
+                                  and index < len(sampled) else _MISSING, mapping)
+                for index, child in enumerate(value)]
+    return value
+
+
+def crossover(first, second, operations_by_source, max_actions):
+    """Single point relative (SPR) crossover of two tests.
+
+    Both parents are cut at the same relative point and their tails swapped
+    (the crossover of the DABC-HS authors' basic ABC). References in a moved
+    tail are re-pointed; one whose producer stayed behind takes a sampled
+    value. Children are cut to ``max_actions`` and are never empty.
+    """
+    ratio = random.random()
+
+    def cut(test):
+        return max(0, min(len(test) - 1, int(round(ratio * len(test)))))
+
+    def child(head_test, head_cut, tail_test, tail_cut):
+        head = deepcopy(head_test[:head_cut])
+        shift = head_cut - tail_cut
+        tail = []
+        for action in tail_test[tail_cut:]:
+            source = (action["method"], action["path"])
+            sampled = random_sampling([operations_by_source[source]])[0]
+            tail.append(_remap_references(
+                action, sampled, lambda k: k + shift if k >= tail_cut else None))
+        result = (head + tail)[:max_actions] or deepcopy(head_test[:1])
+        validate_sequence(result)
+        return result
+
+    a, b = cut(first), cut(second)
+    return child(first, a, second, b), child(second, b, first, a)
+
+
 def remove_action(candidate, position, operations_by_source, allow_last=False):
     """Remove an action; resample fields that depended on it.
 

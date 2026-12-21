@@ -177,3 +177,32 @@ class NegativeTestingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CrossoverTests(unittest.TestCase):
+    def test_tails_are_swapped_and_references_repaired(self):
+        from examples.fastapi_demo.api import app
+        from src.openapi_reader import parse_operations
+        from src.sequences import crossover, response_reference, validate_sequence
+        operations = parse_operations(app.openapi())
+        by_source = {(op["method"], op["path"]): op for op in operations}
+        catalog = {"method": "GET", "path": "/catalog", "params": {}}
+        order = {"method": "POST", "path": "/orders", "params": {},
+                 "json": {"product_id": response_reference(0, ["result", "product_id"])}}
+        calculate = {"method": "GET", "path": "/calculate", "params": {"x": 3}}
+        first = [catalog, order]
+        late_order = dict(order, json={"product_id": response_reference(
+            2, ["result", "product_id"])})
+        second = [calculate, calculate, catalog, late_order]
+        random.seed(1)
+        for _ in range(200):
+            for child in crossover(first, second, by_source, max_actions=4):
+                validate_sequence(child)
+                self.assertTrue(1 <= len(child) <= 4)
+                for index, action in enumerate(child):
+                    product = action.get("json", {}).get("product_id")
+                    if isinstance(product, dict):
+                        # Bound only to a /catalog that is still before it.
+                        producer = product["$response"]["action"]
+                        self.assertLess(producer, index)
+                        self.assertEqual(child[producer]["path"], "/catalog")
