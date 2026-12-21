@@ -27,7 +27,7 @@ from .minimization import minimize as minimize_suite_stage
 from .openapi_reader import load_operations
 from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .sampling import CHAIN_MODES, chain_strategy
-from .sequences import LEGACY_OPTIONS, SequenceOptions, infer_dependencies
+from .sequences import LEGACY_OPTIONS, SequenceOptions, crossover, infer_dependencies
 from .targets import (BRANCH, LINE, STATUS, documented_status_targets, line_targets,
                       sort_key)
 
@@ -210,6 +210,8 @@ def run_generation(config, *, strategy="abc", seed=42, http_budget=3000,
                                                     archive, http_counter, auth)[1],
                 sample=lambda focus: chains.sample(_operation_for(focus, archive, operations)),
                 mutate=chains.mutate,
+                crossover=lambda first, second: crossover(first, second, operations_by_source,
+                                                          max_actions),
                 population_size=population_size, limit=limit, patience=patience,
                 request_counter=http_counter, log=log, **(search_options or {}),
             ).run()

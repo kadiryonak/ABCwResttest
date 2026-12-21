@@ -201,3 +201,17 @@ class FocusedSearch(SearchAlgorithm):
 
     def _start(self):
         self.change_focus_if_needed()
+
+
+class Individual:
+    """A test in an algorithm's population, with its h for every target."""
+
+    def __init__(self, candidate, heuristics):
+        self.candidate = candidate
+        self.heuristics = heuristics   # {target: h}
+        self.trials = 0                # t_i: failed improvement attempts
+
+    @property
+    def total_h(self):
+        """Scalar fitness of the whole test: the sum of h over all targets."""
+        return sum(self.heuristics.values())

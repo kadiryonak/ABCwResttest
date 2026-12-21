@@ -16,13 +16,16 @@ search per branch target (``search="per_target"``).
 """
 
 from .abc_archive import ArchiveABC
-from .base import AllTargetsCovered, FocusedSearch, FocusSelector, FoodSource, SearchAlgorithm
+from .abc_classic import ClassicABC
+from .base import (AllTargetsCovered, FocusedSearch, FocusSelector, FoodSource, Individual,
+                   SearchAlgorithm)
 from .per_target_abc import ABC
 from .per_target_random import RandomSearch as PerTargetRandomSearch
 from .random_search import RandomFocusSearch, RandomSearch
 
 ALGORITHMS = {
     "abc_archive": ArchiveABC,
+    "abc_classic": ClassicABC,
     "random": RandomSearch,
     "random_focus": RandomFocusSearch,
 }
