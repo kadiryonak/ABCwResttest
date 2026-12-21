@@ -1,6 +1,6 @@
 """Common interface of the chain strategies."""
 
-from ..sequences import _visit_references
+from ..representation.sequences import _visit_references
 
 
 CHAIN_MODES = ("rebind", "frozen")

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from examples.fastapi_demo.api import app
 from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
-from src.sequences import (
+from src.representation.sequences import (
     infer_dependencies, insert_producer, mutate_sequence, remove_action,
     response_reference, sample_sequence, swap_prefix_actions, validate_sequence,
 )

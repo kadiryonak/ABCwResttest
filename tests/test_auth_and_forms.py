@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 from src.sut.auth import AuthenticationError, TokenAuthenticator
 from src.budget import RequestBudgetExceeded, RequestCounter
-from src.candidates import mutate_candidate, random_sampling, sample_value
+from src.representation.candidates import mutate_candidate, random_sampling, sample_value
 from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
-from src.sequences import infer_dependencies
+from src.representation.sequences import infer_dependencies
 
 
 DOCUMENT = {

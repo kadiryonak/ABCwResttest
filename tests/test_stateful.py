@@ -8,7 +8,7 @@ from examples.fastapi_demo.api import app
 from src.archive import TestArchive
 from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
-from src.sequences import Dependency, infer_dependencies, mutate_sequence, response_reference, sample_sequence, validate_sequence
+from src.representation.sequences import Dependency, infer_dependencies, mutate_sequence, response_reference, sample_sequence, validate_sequence
 from tests.asgi_client import request_through_asgi
 
 

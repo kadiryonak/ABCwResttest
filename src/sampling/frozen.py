@@ -7,8 +7,8 @@ each other, the change of path parameters is not allowed."
 
 import random
 
-from ..candidates import violate_action
-from ..sequences import (_chance, _visit_references, apply_negative_testing,
+from ..representation.candidates import violate_action
+from ..representation.sequences import (_chance, _visit_references, apply_negative_testing,
                          mutate_sequence, mutate_values, sample_free_sequence,
                          sample_sequence, validate_sequence)
 from .base import ChainStrategy, has_references

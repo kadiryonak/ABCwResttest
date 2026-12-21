@@ -21,13 +21,13 @@ from .archive import TestArchive
 from .algorithms import ABC, ALGORITHMS, ALIASES, PerTargetRandomSearch, algorithm
 from .sut.auth import authenticator_for
 from .budget import RequestBudgetExceeded
-from .candidates import mutate_candidate
+from .representation.candidates import mutate_candidate
 from .sut.dependency_validation import probe_inferred_dependencies
 from .minimization import minimize as minimize_suite_stage
 from .sut.openapi_reader import load_operations
 from .execution import RequestCounter, execute_candidate, fitness_function, random_sampling
 from .sampling import CHAIN_MODES, chain_strategy
-from .sequences import LEGACY_OPTIONS, SequenceOptions, crossover, infer_dependencies
+from .representation.sequences import LEGACY_OPTIONS, SequenceOptions, crossover, infer_dependencies
 from .targets import (BRANCH, LINE, STATUS, documented_status_targets, line_targets,
                       sort_key)
 

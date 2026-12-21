@@ -19,7 +19,7 @@ Faults are operation-level 5xx targets, so keeping the targets keeps them.
 import time
 from dataclasses import dataclass, field
 
-from .sequences import remove_action
+from .representation.sequences import remove_action
 from .targets import SERVER_ERROR, STATUS
 
 

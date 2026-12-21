@@ -21,7 +21,7 @@ from src.instrumentation import (
 )
 from src.sut.openapi_reader import load_operations
 from src.execution import execute_candidate, read_telemetry
-from src.sequences import infer_dependencies
+from src.representation.sequences import infer_dependencies
 from src.sut.sut_config import DEMO_CONFIG, SutConfig, load_config
 from src.targets import BRANCH, LINE, branch_target
 from tests.wsgi_client import make_wsgi_requester

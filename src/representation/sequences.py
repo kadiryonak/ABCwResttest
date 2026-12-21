@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from .candidates import BODY_KEYS, body_key, mutate_candidate, random_sampling, violate_action
-from .sut.sut_config import DEMO_CONFIG
+from ..sut.sut_config import DEMO_CONFIG
 
 INPUT_LOCATIONS = {"path": "path_params", "query": "params",
                    "header": "headers", "cookie": "cookies"}

@@ -4,10 +4,10 @@ import random
 import unittest
 from unittest.mock import patch
 
-from src.candidates import schema_violations, violate_action
+from src.representation.candidates import schema_violations, violate_action
 from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
-from src.sequences import (
+from src.representation.sequences import (
     LEGACY_OPTIONS, SequenceOptions, apply_negative_testing, infer_dependencies,
     insert_action, mutate_sequence, remove_action, replace_action, response_reference,
     sample_candidate, sample_free_sequence, swap_prefix_actions, validate_sequence,
@@ -155,7 +155,7 @@ class NegativeTestingTests(unittest.TestCase):
         self.assertEqual(apply_negative_testing(candidate, self.by_source, rate=0), candidate)
 
     def test_value_mutation_tolerates_references_and_wrong_types(self):
-        from src.candidates import _mutate_value
+        from src.representation.candidates import _mutate_value
         reference = response_reference(0, ("result", "email"))
         random.seed(11)
         for schema in ({"type": "string"}, {"type": "array", "items": {"type": "integer"}},
@@ -183,7 +183,7 @@ class CrossoverTests(unittest.TestCase):
     def test_tails_are_swapped_and_references_repaired(self):
         from examples.fastapi_demo.api import app
         from src.sut.openapi_reader import parse_operations
-        from src.sequences import crossover, response_reference, validate_sequence
+        from src.representation.sequences import crossover, response_reference, validate_sequence
         operations = parse_operations(app.openapi())
         by_source = {(op["method"], op["path"]): op for op in operations}
         catalog = {"method": "GET", "path": "/catalog", "params": {}}

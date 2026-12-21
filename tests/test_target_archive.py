@@ -8,7 +8,7 @@ from src.archive import TargetBest, TestArchive, improves
 from src.heuristics import CALLED_OPERATION, branch_heuristic, target_heuristics
 from src.sut.openapi_reader import parse_operations
 from src.execution import execute_candidate
-from src.sequences import response_reference
+from src.representation.sequences import response_reference
 from src.targets import (STATUS, Target, branch_target, documented_status_targets,
                          line_target)
 from tests.asgi_client import request_through_asgi

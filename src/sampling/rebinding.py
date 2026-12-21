@@ -1,6 +1,6 @@
 """Chains that change freely and are re-bound after each change (our approach)."""
 
-from ..sequences import mutate_sequence, sample_candidate
+from ..representation.sequences import mutate_sequence, sample_candidate
 from .base import ChainStrategy
 
 

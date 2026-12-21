@@ -13,7 +13,7 @@ from src.sut.dependency_validation import (compare_binding_group, compare_depend
                                        probe_inferred_dependencies)
 from src.sut.openapi_reader import parse_operations
 from src.execution import RequestCounter, execute_candidate
-from src.sequences import Dependency, infer_dependencies, response_reference
+from src.representation.sequences import Dependency, infer_dependencies, response_reference
 from tests.asgi_client import request_through_asgi
 from src.targets import branch_target
 

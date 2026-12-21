@@ -1,7 +1,7 @@
 import random
 
 from ..budget import RequestBudgetExceeded
-from ..candidates import mutate_candidate
+from ..representation.candidates import mutate_candidate
 
 random.seed(42)
 

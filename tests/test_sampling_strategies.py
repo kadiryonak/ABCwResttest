@@ -6,11 +6,11 @@ import unittest
 from examples.fastapi_demo.api import app
 from src.sut.openapi_reader import parse_operations
 from src.sampling import FrozenChains, RebindingChains, chain_strategy, has_references
-from src.sequences import SequenceOptions, infer_dependencies, response_reference
+from src.representation.sequences import SequenceOptions, infer_dependencies, response_reference
 
 
 def _references(candidate):
-    from src.sequences import _visit_references
+    from src.representation.sequences import _visit_references
     found = []
     for index, action in enumerate(candidate):
         _visit_references(action, lambda reference, index=index: found.append(
